@@ -138,5 +138,8 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   produto/relatório; colar de novo o mesmo período troca) e Produtos por semana (por segunda-feira: unidades, pedidos,
   recusado q/v e ação, a partir da aba Pedidos). Quem já tem o script antigo precisa colar o código novo e fazer "Nova versão".
   Testado só em simulação (Node + Apps Script de mentira + servidor em pwsh + Playwright).
+- Semanas de recusa (2.26.1, `painel.html` `carregarRecSemanas`): na tabela "Recusas e o que fazer" cada produto mostra "Este produto
+  teve recusas na semana de dd/mm a dd/mm" (período do relatório colado) e "Também recusado nas semanas de ..." lido de
+  `/api/recusas` (relatórios guardados desde a 2.26.0). O Hubii não informa o dia exato da recusa.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.

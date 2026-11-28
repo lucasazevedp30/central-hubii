@@ -723,7 +723,20 @@ function lerRecusas(txt) {
 let RECCACHE = null;
 const recPorEan = () => { if (!RECCACHE) { const g = lerRecGuardadas(); RECCACHE = new Map((g ? lerRecusas(g.txt) : []).map(r => [r.e, r])); } return RECCACHE; };
 const brl = v => v == null ? '' : 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+// semanas em que cada produto teve recusa, lidas dos relatórios guardados pelo painel (/api/recusas)
+let REC_SEM = null;
+const diaMes = t => { const d = new Date(t); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); };
+const semanaTxt = (de, ate) => diaMes(de) + ' a ' + diaMes(ate);
+function carregarRecSemanas() {
+  if (REC_SEM) return; REC_SEM = new Map();
+  fetch('/api/recusas', { cache: 'no-store' }).then(r => r.text()).then(t => {
+    t.split('\n').forEach(l => { if (!l.trim()) return; let o; try { o = JSON.parse(l); } catch (e) { return; } if (!o || !o.de || !o.ate || !o.itens) return;
+      o.itens.forEach(i => { const a = REC_SEM.get(i.e) || new Map(); a.set(o.de + '-' + o.ate, { de: o.de, ate: o.ate }); REC_SEM.set(i.e, a); }); });
+    mostrarCompra();
+  }).catch(() => {});
+}
 function mostrarRecusas(R) {
+  carregarRecSemanas();
   const g = lerRecGuardadas(); const recs = [...recPorEan().values()];
   $('rInfo').textContent = g ? 'Recusas coladas em ' + diaHora(g.t) + ' · ' + recs.length + ' produto(s)' : 'Cole aqui o relatório de recusas copiado do painel do Hubii.';
   const box = $('rResumo'); box.replaceChildren();
@@ -739,7 +752,11 @@ function mostrarRecusas(R) {
   recs.filter(r => (!fa || (['cruz', 'alerta', 'novo'].includes(fa) ? saiu.has(r.e) : r.acao === fa)) && (!q || r.e.includes(q) || norm(r.n).includes(q) || norm(r.marca).includes(q))).sort((a, b) => (b.v || 0) - (a.v || 0)).forEach(r => {
     const tr = el('tr'); const tdA = el('td'); tdA.append(el('span', 'tag ' + r.cls, r.acao));
     const s = saiu.get(r.e);
-    tr.append(el('td', '', r.n), el('td', 'mut', r.e), el('td', 'mut', r.motivo), tdA, el('td', 'n', r.q), el('td', 'n', brl(r.v)), el('td', 'n', r.pct != null ? r.pct.toFixed(1).replace('.', ',') + '%' : ''), el('td', 'n ' + (s ? 'okc' : 'mut'), s ? s + ' un.' : '—'));
+    const tdN = el('td', '', r.n);
+    { const atual = g && g.de && g.ate ? g.de + '-' + g.ate : null; const out = []; if (REC_SEM && REC_SEM.get(r.e)) [...REC_SEM.get(r.e).entries()].filter(([k]) => k !== atual).sort((x, y) => x[1].de - y[1].de).forEach(([, w]) => out.push(semanaTxt(w.de, w.ate)));
+      const linhas = []; if (g && g.de && g.ate) linhas.push('Este produto teve recusas na semana de ' + semanaTxt(g.de, g.ate)); if (out.length) linhas.push('Também recusado nas semanas de ' + out.join(', '));
+      linhas.forEach(t => { const d = el('div', 'mut', t); d.style.fontSize = '11.5px'; tdN.append(d); }); }
+    tr.append(tdN, el('td', 'mut', r.e), el('td', 'mut', r.motivo), tdA, el('td', 'n', r.q), el('td', 'n', brl(r.v)), el('td', 'n', r.pct != null ? r.pct.toFixed(1).replace('.', ',') + '%' : ''), el('td', 'n ' + (s ? 'okc' : 'mut'), s ? s + ' un.' : '—'));
     corpo.append(tr);
   });
 }
