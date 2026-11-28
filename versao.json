@@ -1,8 +1,8 @@
 {
-  "versao": "2.26.0",
-  "arquivo": "versoes/hubii-central-2.26.0.zip",
-  "sha256": "e81d91de9eeab7585286bada301fed21403296f7708479b72221b255561ec435",
-  "tamanho": 1019794,
-  "data": "2026-11-24T19:25:10Z",
-  "novidades": "- Planilha na nuvem: nova aba \"Produtos por semana\" mostra, semana a semana, o que saiu e o que foi recusado em cada produto (para ver que nem sempre sai ou é recusado a mesma coisa).\n- Planilha na nuvem: nova aba \"Recusas\" guarda cada relatório de recusas colado (com o período). Colar de novo o mesmo período troca o anterior.\n- \"Restaurar da planilha\" também traz de volta os relatórios de recusas.\n- Importante: para as abas novas, copie o código novo (Ajuda e backup > Planilha na nuvem), cole no Apps Script e faça Implementar > Gerenciar implantações > lápis > Nova versão."
+  "versao": "2.26.1",
+  "arquivo": "versoes/hubii-central-2.26.1.zip",
+  "sha256": "43e35053b6cb5547968e5823bd093761f35ab58d01d9d792fb8c5d19df79b9a1",
+  "tamanho": 1020285,
+  "data": "2026-11-28T15:39:41Z",
+  "novidades": "- Recusas e o que fazer: cada produto mostra a semana em que teve recusa e as outras semanas em que também foi recusado."
 }

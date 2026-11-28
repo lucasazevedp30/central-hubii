@@ -1,6 +1,13 @@
 {
  "versoes": [
   {
+   "v": "2.26.1",
+   "data": "28/11/2026",
+   "itens": [
+    "Recusas e o que fazer: cada produto mostra a semana em que teve recusa e as outras semanas em que também foi recusado."
+   ]
+  },
+  {
    "v": "2.26.0",
    "data": "24/11/2026",
    "itens": [
