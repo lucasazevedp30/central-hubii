@@ -33,7 +33,7 @@ const bip = tipo => {
     };
     if (tipo === 'ok') { nota(1047, 0, 0.12, 'sine', 0.9); nota(1568, 0.1, 0.22, 'sine', 0.9); }            // "plim" (dó-sol, subindo)
     else if (tipo === 'rep') { nota(660, 0, 0.14, 'triangle', 0.9); nota(660, 0.22, 0.14, 'triangle', 0.9); } // dois toques médios
-    else { nota(170, 0, 0.32, 'sawtooth', 0.45, 150); nota(170, 0.42, 0.45, 'sawtooth', 0.45, 140); }       // "buzina" grave, duas vezes
+    else { nota(196, 0, 0.5, 'sine', 1); nota(392, 0, 0.5, 'sine', 0.25); }                               // um bipe grave e limpo (meio segundo)
   } catch (x) {}
 };
 

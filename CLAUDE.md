@@ -142,7 +142,7 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   teve recusas na semana de dd/mm a dd/mm" (período do relatório colado) e "Também recusado nas semanas de ..." lido de
   `/api/recusas` (relatórios guardados desde a 2.26.0). O Hubii não informa o dia exato da recusa.
 - Sons da conferência (2.26.2, `conferir.js` `bip`/`ligarSom`): acerto = "plim" (2 notas subindo), repetido = 2 toques,
-  erro = buzina grave 2x. Escolha Alto/Médio/Baixo/Sem som no topo da janela (`hubii_conf_volume`, padrão Alto). O
+  erro = um bipe grave e limpo de 0,5 s (2.26.4; a buzina 2x não agradou). Escolha Alto/Médio/Baixo/Sem som no topo da janela (`hubii_conf_volume`, padrão Alto). O
   usuário nunca tinha ouvido os bipes antigos (volume 8% e contexto de áudio talvez pausado): agora `ctx.resume()` a cada
   uso e no 1º clique/tecla. Sem som ao bipar = o bipe não chegou na Central (tela minimizada/sem foco).
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
