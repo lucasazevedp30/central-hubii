@@ -1,6 +1,13 @@
 {
  "versoes": [
   {
+   "v": "2.26.4",
+   "data": "01/12/2026",
+   "itens": [
+    "Conferência de despacho: o som de erro (não reconhecido ou fora da lista) agora é um bipe grave só, limpo, sem chiado."
+   ]
+  },
+  {
    "v": "2.26.3",
    "data": "01/12/2026",
    "itens": [

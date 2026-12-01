@@ -1,8 +1,8 @@
 {
-  "versao": "2.26.3",
-  "arquivo": "versoes/hubii-central-2.26.3.zip",
-  "sha256": "294d7788eaa5a98ef46f37189524762e0e905ca4b0886293fb10aaa5049f0a22",
-  "tamanho": 1021337,
-  "data": "2026-12-01T14:39:06Z",
-  "novidades": "- Conferência de despacho: as opções do volume (Alto, Médio, Baixo, Sem som) agora aparecem legíveis, sem precisar passar o mouse."
+  "versao": "2.26.4",
+  "arquivo": "versoes/hubii-central-2.26.4.zip",
+  "sha256": "a8b40520f7c820fb82380a536dfaaa33f8a29536da0ffa21eddd7a521fe23579",
+  "tamanho": 1021381,
+  "data": "2026-12-01T14:50:03Z",
+  "novidades": "- Conferência de despacho: o som de erro (não reconhecido ou fora da lista) agora é um bipe grave só, limpo, sem chiado."
 }
