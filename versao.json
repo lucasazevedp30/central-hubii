@@ -1,8 +1,8 @@
 {
-  "versao": "2.26.2",
-  "arquivo": "versoes/hubii-central-2.26.2.zip",
-  "sha256": "c8ff5e0e5eb2d9f2e12f1e24f579fe165407bb980bd6bc0165d7a21a641c8afa",
-  "tamanho": 1021274,
-  "data": "2026-12-01T14:34:24Z",
-  "novidades": "- Conferência de despacho: sons bem mais altos e diferentes. Acerto = \"plim\"; pacote repetido = dois toques; erro ou fora da lista = buzina grave.\n- Conferência de despacho: escolha do volume no topo da janela (Alto, Médio, Baixo ou Sem som).\n- Dica: bipou e não ouviu nada? O bipe não chegou na Central (tela minimizada ou sem foco). Olhe o monitor."
+  "versao": "2.26.3",
+  "arquivo": "versoes/hubii-central-2.26.3.zip",
+  "sha256": "294d7788eaa5a98ef46f37189524762e0e905ca4b0886293fb10aaa5049f0a22",
+  "tamanho": 1021337,
+  "data": "2026-12-01T14:39:06Z",
+  "novidades": "- Conferência de despacho: as opções do volume (Alto, Médio, Baixo, Sem som) agora aparecem legíveis, sem precisar passar o mouse."
 }

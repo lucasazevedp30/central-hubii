@@ -1,6 +1,13 @@
 {
  "versoes": [
   {
+   "v": "2.26.3",
+   "data": "01/12/2026",
+   "itens": [
+    "Conferência de despacho: as opções do volume (Alto, Médio, Baixo, Sem som) agora aparecem legíveis, sem precisar passar o mouse."
+   ]
+  },
+  {
    "v": "2.26.2",
    "data": "01/12/2026",
    "itens": [
