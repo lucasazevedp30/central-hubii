@@ -11,13 +11,29 @@ const e = (tag, css, txt) => { const x = document.createElement(tag); if (css) x
 const D = () => window.__centralConfDados;
 
 let ctx = null;
+// volume da conferência (0 = desligado), guardado neste computador
+const K_VOL = 'hubii_conf_volume';
+const VOLS = [['Alto', 1], ['Médio', 0.55], ['Baixo', 0.25], ['Sem som', 0]];
+const volume = () => { const v = parseFloat(localStorage.getItem(K_VOL)); return isNaN(v) ? 1 : v; };
+// o Chrome deixa o som da página "pausado" até um clique ou tecla: liga (ou religa) a cada uso
+const ligarSom = () => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume(); } catch (x) {} };
 const bip = tipo => {
   try {
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
-    const toca = (f, ini, dur) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; o.type = 'square'; g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + ini); o.stop(ctx.currentTime + ini + dur); };
-    if (tipo === 'ok') toca(1320, 0, 0.09);
-    else if (tipo === 'rep') { toca(700, 0, 0.1); toca(700, 0.16, 0.1); }
-    else { toca(220, 0, 0.45); }
+    const vol = volume(); if (!vol) return;
+    ligarSom();
+    const t0 = ctx.currentTime + 0.01;
+    // nota com subida e descida suaves (sem estalo); tipo de onda define o "timbre"
+    const nota = (f, ini, dur, forma, alto, f2) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = forma; o.frequency.setValueAtTime(f, t0 + ini); if (f2) o.frequency.linearRampToValueAtTime(f2, t0 + ini + dur);
+      const pico = alto * vol;
+      g.gain.setValueAtTime(0.0001, t0 + ini); g.gain.exponentialRampToValueAtTime(pico, t0 + ini + 0.012);
+      g.gain.setValueAtTime(pico, t0 + ini + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t0 + ini + dur);
+      o.connect(g); g.connect(ctx.destination); o.start(t0 + ini); o.stop(t0 + ini + dur + 0.02);
+    };
+    if (tipo === 'ok') { nota(1047, 0, 0.12, 'sine', 0.9); nota(1568, 0.1, 0.22, 'sine', 0.9); }            // "plim" (dó-sol, subindo)
+    else if (tipo === 'rep') { nota(660, 0, 0.14, 'triangle', 0.9); nota(660, 0.22, 0.14, 'triangle', 0.9); } // dois toques médios
+    else { nota(170, 0, 0.32, 'sawtooth', 0.45, 150); nota(170, 0.42, 0.45, 'sawtooth', 0.45, 140); }       // "buzina" grave, duas vezes
   } catch (x) {}
 };
 
@@ -43,7 +59,16 @@ const abrir = () => {
   const fundo = e('div', 'position:fixed;inset:0;z-index:2147483646;background:rgba(20,10,50,.55);display:flex;align-items:center;justify-content:center;font:14px/1.4 Segoe UI,Arial,sans-serif'); fundo.id = 'central-conf';
   const jan = e('div', 'background:#f3f1fa;color:#1b1740;width:940px;max-width:96vw;height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.45);overflow:hidden');
   const topo = e('div', 'background:linear-gradient(120deg,#2d1b5e,#1b1f48 55%,#121e38);color:#fff;padding:14px 18px;font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center', 'Conferência de despacho');
-  const fecha = e('span', 'cursor:pointer;font-size:18px;padding:0 6px', '✕'); fecha.title = 'Fechar (a conferência fica guardada)'; topo.appendChild(fecha);
+  const fecha = e('span', 'cursor:pointer;font-size:18px;padding:0 6px', '✕'); fecha.title = 'Fechar (a conferência fica guardada)';
+  { // escolha do volume dos sons (acerto = "plim"; repetido = dois toques; erro = buzina)
+    const caixa = e('label', 'display:flex;align-items:center;gap:6px;font:600 12.5px Segoe UI,Arial,sans-serif;margin-left:auto;margin-right:12px', 'Som:');
+    const sel = e('select', 'height:28px;border-radius:8px;border:0;padding:0 6px;font:600 12.5px Segoe UI,Arial,sans-serif');
+    VOLS.forEach(([n, v]) => { const o = e('option', '', n); o.value = String(v); sel.appendChild(o); });
+    sel.value = String(VOLS.find(x => x[1] === volume()) ? volume() : 1);
+    sel.onchange = () => { try { localStorage.setItem(K_VOL, sel.value); } catch (x) {} bip('ok'); sel.blur(); if (inp) inp.focus(); }; // devolve o foco ao campo do bipe (letras do leitor não podem trocar o volume)
+    caixa.appendChild(sel); topo.appendChild(caixa);
+  }
+  topo.appendChild(fecha);
   const corpo = e('div', 'padding:14px 18px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:12px');
   jan.append(topo, corpo); fundo.appendChild(jan); document.body.appendChild(fundo);
   const sair = () => { document.removeEventListener('keydown', teclado, true); fundo.remove(); };
@@ -53,6 +78,7 @@ const abrir = () => {
   let inp = null;
   const teclado = ev => { if (!inp || !document.body.contains(inp)) return; const t = ev.target; if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t !== inp))) return; if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey && document.activeElement !== inp) inp.focus(); };
   document.addEventListener('keydown', teclado, true);
+  fundo.addEventListener('pointerdown', ligarSom, true); fundo.addEventListener('keydown', ligarSom, true);
 
   // ---------- tela 1: escolher a lista
   const telaInicio = aviso => {
