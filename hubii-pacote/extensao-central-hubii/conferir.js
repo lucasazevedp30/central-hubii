@@ -62,8 +62,8 @@ const abrir = () => {
   const fecha = e('span', 'cursor:pointer;font-size:18px;padding:0 6px', '✕'); fecha.title = 'Fechar (a conferência fica guardada)';
   { // escolha do volume dos sons (acerto = "plim"; repetido = dois toques; erro = buzina)
     const caixa = e('label', 'display:flex;align-items:center;gap:6px;font:600 12.5px Segoe UI,Arial,sans-serif;margin-left:auto;margin-right:12px', 'Som:');
-    const sel = e('select', 'height:28px;border-radius:8px;border:0;padding:0 6px;font:600 12.5px Segoe UI,Arial,sans-serif');
-    VOLS.forEach(([n, v]) => { const o = e('option', '', n); o.value = String(v); sel.appendChild(o); });
+    const sel = e('select', 'height:28px;border-radius:8px;border:0;padding:0 6px;font:600 12.5px Segoe UI,Arial,sans-serif;color:#1b1740;background:#fff;color-scheme:light');
+    VOLS.forEach(([n, v]) => { const o = e('option', 'color:#1b1740;background:#fff', n); o.value = String(v); sel.appendChild(o); });
     sel.value = String(VOLS.find(x => x[1] === volume()) ? volume() : 1);
     sel.onchange = () => { try { localStorage.setItem(K_VOL, sel.value); } catch (x) {} bip('ok'); sel.blur(); if (inp) inp.focus(); }; // devolve o foco ao campo do bipe (letras do leitor não podem trocar o volume)
     caixa.appendChild(sel); topo.appendChild(caixa);
