@@ -1,6 +1,15 @@
 {
  "versoes": [
   {
+   "v": "2.26.2",
+   "data": "01/12/2026",
+   "itens": [
+    "Conferência de despacho: sons bem mais altos e diferentes. Acerto = \"plim\"; pacote repetido = dois toques; erro ou fora da lista = buzina grave.",
+    "Conferência de despacho: escolha do volume no topo da janela (Alto, Médio, Baixo ou Sem som).",
+    "Dica: bipou e não ouviu nada? O bipe não chegou na Central (tela minimizada ou sem foco). Olhe o monitor."
+   ]
+  },
+  {
    "v": "2.26.1",
    "data": "28/11/2026",
    "itens": [
