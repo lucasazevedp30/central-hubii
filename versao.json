@@ -1,8 +1,8 @@
 {
-  "versao": "2.26.4",
-  "arquivo": "versoes/hubii-central-2.26.4.zip",
-  "sha256": "a8b40520f7c820fb82380a536dfaaa33f8a29536da0ffa21eddd7a521fe23579",
-  "tamanho": 1021381,
-  "data": "2026-12-01T14:50:03Z",
-  "novidades": "- Conferência de despacho: o som de erro (não reconhecido ou fora da lista) agora é um bipe grave só, limpo, sem chiado."
+  "versao": "2.27.0",
+  "arquivo": "versoes/hubii-central-2.27.0.zip",
+  "sha256": "b48fdfbf744b6406b115c3813669e53dc695ac07453211217893533af25030ea",
+  "tamanho": 1023578,
+  "data": "2026-12-03T14:00:31Z",
+  "novidades": "- Imprimir descritivos e Imprimir etiquetas (painel) não reiniciam mais o Chrome da Central quando ele já está aberto: trocam a impressora padrão, ligam o ajudante (etiquetas) e usam a aba do Hubii que já está aberta.\n- Se a impressão sair na impressora errada, use o link \"Reiniciar o Chrome e imprimir\" no cartão (é o jeito antigo).\n- Imprimir descritivos avisa se o ajudante das etiquetas ainda estiver ligado (feche a janela dele antes)."
 }
