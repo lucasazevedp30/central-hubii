@@ -145,5 +145,11 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   erro = um bipe grave e limpo de 0,5 s (2.26.4; a buzina 2x não agradou). Escolha Alto/Médio/Baixo/Sem som no topo da janela (`hubii_conf_volume`, padrão Alto). O
   usuário nunca tinha ouvido os bipes antigos (volume 8% e contexto de áudio talvez pausado): agora `ctx.resume()` a cada
   uso e no 1º clique/tecla. Sem som ao bipar = o bipe não chegou na Central (tela minimizada/sem foco).
+- Imprimir sem reiniciar o Chrome (2.27.0, `painel-servidor.ps1` `ImprimirDireto`): com o Chrome da Central aberto, os botões
+  Imprimir descritivos/etiquetas do painel trocam a impressora padrão (`MudarPadrao`), ligam o ajudante (etiquetas) e mandam a
+  ordem `iniciar` (com `para` = fonte) só para a extensão marcada como Chrome da Central (`central_chrome` gravado pelo
+  `content.js` ao abrir com `?central=`; `background.js` manda `souCentral`). A extensão (`abrirRotina`) recarrega a aba do
+  Hubii já aberta (a ativa) com `?central=<modo>`; sem marca, abre uma aba nova. Descritivos recusa com o ajudante ligado.
+  Link "Reiniciar o Chrome e imprimir" = jeito antigo (.bat). Funcionou na loja em 03/12 com poucas etiquetas.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.
