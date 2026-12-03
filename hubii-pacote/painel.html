@@ -411,8 +411,8 @@ const IC = {
 };
 const ROT = {
   gImp: [
-    { id: 'descritivos', ic: 'imp', nome: 'Imprimir descritivos', desc: 'Troca para a MP-4200 TH, abre o Hubii em Esperando NFe e fatura cada pedido depois do seu Confirmar.', bt: 'Imprimir descritivos', pri: true, modos: ['descritivos'] },
-    { id: 'etiquetas', ic: 'tag', nome: 'Imprimir etiquetas', desc: 'Troca para a Argox, liga o ajudante e imprime na mesma ordem dos descritivos. Nenhuma etiqueta sai repetida.', bt: 'Imprimir etiquetas', pri: true, modos: ['etiquetas', 'lerbr'] },
+    { id: 'descritivos', ic: 'imp', nome: 'Imprimir descritivos', desc: 'Troca para a MP-4200 TH e usa o Hubii já aberto no Chrome da Central (sem reiniciar); fatura cada pedido depois do seu Confirmar.', bt: 'Imprimir descritivos', pri: true, reiniciar: true, modos: ['descritivos'] },
+    { id: 'etiquetas', ic: 'tag', nome: 'Imprimir etiquetas', desc: 'Troca para a Argox, liga o ajudante e usa o Hubii já aberto (sem reiniciar). Mesma ordem dos descritivos; nenhuma etiqueta sai repetida.', bt: 'Imprimir etiquetas', pri: true, reiniciar: true, modos: ['etiquetas', 'lerbr'] },
     { id: 'reimprimir', ic: 're', nome: 'Reimprimir descritivos', desc: 'Para quando a impressora falhou no meio. Você marca os que não saíram; nada é faturado.', bt: 'Reimprimir', modos: ['reimprimir'] },
     { id: 'voltarmp', ic: 'mp', nome: 'Voltar a MP-4200 como padrão', desc: 'Use depois das etiquetas, se a MP não voltou a ser a impressora padrão sozinha.', bt: 'Voltar a MP-4200', modos: [] }
   ],
@@ -452,6 +452,11 @@ for (const g in ROT) ROT[g].forEach(c => {
   const b = el('button', c.pri ? 'pri' : '', c.bt);
   b.onclick = async () => { b.disabled = true; await acao(c.id); setTimeout(() => b.disabled = false, 2500); };
   d.append(topo, el('div', 'nome', c.nome), el('div', 'desc', c.desc), b);
+  if (c.reiniciar) {
+    const r = el('button', 'lk', 'Reiniciar o Chrome e imprimir'); r.style.marginTop = '6px'; r.title = 'Jeito antigo: fecha e reabre o Chrome da Central. Use se sair na impressora errada.';
+    r.onclick = async () => { if (await perguntar('Fechar e reabrir o Chrome da Central para ' + c.nome.toLowerCase() + '? Use só se a impressão saiu na impressora errada.')) acao(c.id, false, { reiniciar: true }); };
+    d.append(r);
+  }
   $(g).append(d); cartoes[c.id] = { st, c };
 });
 $('bParar').onclick = async () => { if (await perguntar('Parar a rotina? Ela termina o pedido atual e para; nada fica pela metade.')) acao('parar'); };

@@ -1031,6 +1031,7 @@ try {
   const p = new URLSearchParams(location.search).get('central');
   if (p && MODOS[p]) {
     sessionStorage.setItem(K_INT, JSON.stringify({ modo: p, t: Date.now() }));
+    try { chrome.storage.local.set({ central_chrome: Date.now() }); } catch (e) {} // só o Chrome da Central abre o Hubii com ?central= (2.27.0)
     const u = new URL(location.href); u.searchParams.delete('central'); history.replaceState(null, '', u.pathname + u.search + u.hash);
   }
 } catch (e) {}

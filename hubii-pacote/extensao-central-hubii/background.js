@@ -65,7 +65,8 @@ const enviarPainel = async forcar => {
     const fonte = await fonteId();
     const hist = await histParaEnviar();
     const pd = await pendParaEnviar();
-    const corpo = { fonte, versao: chrome.runtime.getManifest().version, t: agora, dia: new Date().toLocaleDateString('pt-BR'), hoje: r0.hoje, pend: r0.pend, paginas: [...paginas.values()].map(v => v.d), hist: hist.map(h => JSON.stringify(Object.assign({ fonte }, h))), eventos: (r0.ev || []).map(e => JSON.stringify(e)), base: r0.base };
+    const souCentral = !!((await chrome.storage.local.get('central_chrome')).central_chrome);
+    const corpo = { fonte, souCentral, versao: chrome.runtime.getManifest().version, t: agora, dia: new Date().toLocaleDateString('pt-BR'), hoje: r0.hoje, pend: r0.pend, paginas: [...paginas.values()].map(v => v.d), hist: hist.map(h => JSON.stringify(Object.assign({ fonte }, h))), eventos: (r0.ev || []).map(e => JSON.stringify(e)), base: r0.base };
     if (pd) corpo.pendDados = pd.dados;
     const r = await fetch(PAINEL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Central': '1' }, body: JSON.stringify(corpo) });
     if (r.ok) {
@@ -78,10 +79,32 @@ const enviarPainel = async forcar => {
         if (o.acao === 'backup') fazerBackup(o.id, fonte).catch(() => {});
         if (o.acao === 'restaurar') restaurar(o.id, fonte).catch(() => {});
         if (o.acao === 'recarregar') recarregarExtensao().catch(() => {});
+        if (o.acao === 'iniciar') abrirRotina(o.modo).catch(() => {});
       });
     }
   } catch (e) { /* painel desligado: tudo bem */ }
   finally { enviando = false; }
+};
+// Imprimir descritivos/etiquetas pelo painel SEM reiniciar o Chrome (2.27.0): reaproveita a aba do Hubii que já está
+// aberta (a ativa, se houver), recarregando-a com ?central=<modo>, que é o mesmo início dos .bat. Sem aba do Hubii, abre uma.
+const abrirRotina = async modo => {
+  if (!['descritivos', 'etiquetas', 'reimprimir'].includes(modo)) return;
+  const url = 'https://hub.hubii.co/pedidos?central=' + modo;
+  const agora = Date.now();
+  const hub = [...paginas.entries()].filter(([, v]) => v.d && v.d.host === 'hub.hubii.co' && agora - v.t < 20000);
+  if (hub.some(([, v]) => v.d.rotina && v.d.rotina.rodando)) return; // já tem rotina rodando: não interrompe
+  let alvo = null;
+  for (const [id] of hub.sort((a, b) => b[1].t - a[1].t)) {
+    try { const t = await chrome.tabs.get(id); if (t && (!alvo || (t.active && !alvo.active))) alvo = t; } catch (e) {}
+  }
+  if (alvo) {
+    await chrome.tabs.update(alvo.id, { url, active: true });
+    try { await chrome.windows.update(alvo.windowId, { focused: true }); } catch (e) {}
+    return;
+  }
+  let w = null; try { w = await chrome.windows.getLastFocused(); } catch (e) {}
+  if (w && w.id != null) { await chrome.tabs.create({ windowId: w.id, url, active: true }); try { await chrome.windows.update(w.id, { focused: true }); } catch (e) {} }
+  else await chrome.windows.create({ url, focused: true });
 };
 chrome.runtime.onMessage.addListener((m, s) => {
   if (!m || m.central !== 'painel' || !s || !s.tab) return;

@@ -501,10 +501,72 @@ function ChromeCentral([string[]]$urls, [string]$oque, [bool]$aba) {
     return @{ ok = $true; msg = "Abrindo $oque no Chrome da Central (o Chrome do pessoal nao e mexido). Se pedir login, entre uma vez: ele lembra." }
 }
 
+# ---------- Imprimir descritivos/etiquetas SEM reiniciar o Chrome da Central (2.27.0)
+# Se o Chrome da Central ja esta aberto: troca a impressora padrao, liga o ajudante (etiquetas) e manda a extensao
+# usar a aba do Hubii que ja esta aberta. So usa o .bat (que fecha e reabre o Chrome) se o Chrome nao estiver aberto
+# ou se o usuario pedir "Reiniciar o Chrome".
+function ImpressoraDoBat([string]$bat) {
+    try { $m = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $dir $bat)), 'set "IMPRESSORA=([^"]+)"'); if ($m.Success) { return $m.Groups[1].Value } } catch { }
+    if ($bat -like 'Etiquetas*') { return 'Argox OS-214 plus series PPLA' } else { return 'MP-4200 TH' }
+}
+function MudarPadrao([string]$nome) {
+    try { & reg.exe add 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Windows' /v LegacyDefaultPrinterMode /t REG_DWORD /d 1 /f | Out-Null } catch { }
+    $a = @('printui.dll,PrintUIEntry', '/y', '/n', "`"$nome`"")
+    try { Start-Process -FilePath 'rundll32.exe' -ArgumentList $a -Wait -WindowStyle Hidden -ErrorAction Stop } catch { try { Start-Process -FilePath 'rundll32.exe' -ArgumentList $a -Wait } catch { } }
+    $p = ''
+    for ($i = 0; $i -lt 6; $i++) {
+        Start-Sleep -Milliseconds 500
+        try { $p = [string](@(Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { $_.Default })[0].Name) } catch { }
+        if ($p -eq $nome) { break }
+    }
+    $cache.t = [datetime]::MinValue
+    return $p
+}
+function AjudanteLigado {
+    try { return [bool](@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*ajudante-etiquetas*' }).Count) } catch { return $false }
+}
+function FonteCentral {
+    # a extensao do Chrome da Central se identifica com "souCentral":true (marca gravada quando o Hubii abre com ?central=)
+    $melhor = $null; $tm = [datetime]::MinValue
+    foreach ($k in @($fontes.Keys)) { $f = $fontes[$k]; if (((Get-Date) - $f.t).TotalSeconds -lt 45 -and $f.json -match '"souCentral":true' -and $f.t -gt $tm) { $melhor = $k; $tm = $f.t } }
+    return $melhor
+}
+function ImprimirDireto([string]$modo, $dados) {
+    $bat = if ($modo -eq 'etiquetas') { 'Etiquetas.bat' } else { 'Descritivos.bat' }
+    if ($dados -and $dados.reiniciar) { return (Rodar $bat) }
+    $aberto = $false
+    try { $aberto = [bool](@(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*CentralHubiiChrome*' }).Count) } catch { }
+    if (-not $aberto -or -not (Test-Path $chrome)) { return (Rodar $bat) }
+    foreach ($k in @($fontes.Keys)) { $f = $fontes[$k]; if (((Get-Date) - $f.t).TotalSeconds -lt 30 -and $f.json -match '"rodando":true') { return @{ ok = $false; msg = 'Já tem uma rotina rodando no Hubii. Espere terminar (ou clique em Parar) e tente de novo.' } } }
+    $ajud = AjudanteLigado
+    if ($modo -eq 'descritivos' -and $ajud) { return @{ ok = $false; msg = 'O ajudante das etiquetas está ligado. Feche a janela dele (a MP volta a ser a padrão) e clique de novo em Imprimir descritivos.' } }
+    $imp = ImpressoraDoBat $bat
+    $p = MudarPadrao $imp
+    if ($p -ne $imp) { return @{ ok = $false; msg = "Não consegui deixar $imp como impressora padrão (agora: $p). Nada foi aberto. Tente 'Reiniciar o Chrome' ou o botão Voltar a MP-4200." } }
+    $txtAj = ''
+    if ($modo -eq 'etiquetas') {
+        if ($ajud) { $txtAj = ' O ajudante já estava ligado.' }
+        else {
+            $aj = Join-Path $dir 'ajudante-etiquetas.ps1'
+            if (-not (Test-Path $aj)) { return @{ ok = $false; msg = 'Não encontrei ajudante-etiquetas.ps1 na pasta da Central.' } }
+            Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$aj`"", '-ImpressoraPadrao', '"MP-4200 TH"') -WorkingDirectory $dir
+            $txtAj = ' Ajudante ligado (ao fechar a janela dele, a MP volta a ser a padrão).'
+        }
+    }
+    $url = "https://hub.hubii.co/pedidos?central=$modo"
+    $fc = FonteCentral
+    if ($fc) {
+        [void]$ordens.Add(@{ id = [guid]::NewGuid().ToString('N'); acao = 'iniciar'; modo = $modo; para = $fc; t = Get-Date; seg = 40; entregues = @{} })
+        return @{ ok = $true; msg = "$imp como padrão.$txtAj Usando a aba do Hubii que já está aberta no Chrome da Central (sem reiniciar); começa em alguns segundos." }
+    }
+    Start-Process -FilePath $chrome -ArgumentList @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', $url)
+    return @{ ok = $true; msg = "$imp como padrão.$txtAj Abrindo o Hubii numa aba do Chrome da Central (sem reiniciar). Das próximas vezes ele reaproveita a aba." }
+}
+
 function Acao($a, [bool]$confirmado, $dados) {
     switch ($a) {
-        'descritivos' { return (Rodar 'Descritivos.bat') }
-        'etiquetas'   { return (Rodar 'Etiquetas.bat') }
+        'descritivos' { return (ImprimirDireto 'descritivos' $dados) }
+        'etiquetas'   { return (ImprimirDireto 'etiquetas' $dados) }
         'reimprimir'  { return (Rodar 'Reimprimir-Descritivos.bat') }
         'voltarmp'    { $cache.t = [datetime]::MinValue; return (Rodar 'Voltar-MP.bat') }
         'centralantiga' { return (Rodar 'Central-antiga.bat') }
@@ -699,7 +761,8 @@ while ($ligado -and $srv.IsListening) {
             foreach ($o in @($ordens)) {
                 $ttl = 40; if ($o.seg) { $ttl = $o.seg }
                 if (($agora - $o.t).TotalSeconds -gt $ttl) { $ordens.Remove($o); continue }
-                if (-not $o.entregues.ContainsKey($id)) { $o.entregues[$id] = $true; $entregar += @{ id = $o.id; acao = $o.acao } }
+                if ($o.para -and $o.para -ne $id) { continue }
+                if (-not $o.entregues.ContainsKey($id)) { $o.entregues[$id] = $true; $entregar += @{ id = $o.id; acao = $o.acao; modo = $o.modo } }
             }
             Responder $ctx 200 (Json @{ ok = $true; histOk = $histOk; pendOk = $pendOk; evOk = $evOk; ordens = @($entregar) }) 'application/json'
         }

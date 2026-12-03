@@ -1,6 +1,15 @@
 {
  "versoes": [
   {
+   "v": "2.27.0",
+   "data": "03/12/2026",
+   "itens": [
+    "Imprimir descritivos e Imprimir etiquetas (painel) não reiniciam mais o Chrome da Central quando ele já está aberto: trocam a impressora padrão, ligam o ajudante (etiquetas) e usam a aba do Hubii que já está aberta.",
+    "Se a impressão sair na impressora errada, use o link \"Reiniciar o Chrome e imprimir\" no cartão (é o jeito antigo).",
+    "Imprimir descritivos avisa se o ajudante das etiquetas ainda estiver ligado (feche a janela dele antes)."
+   ]
+  },
+  {
    "v": "2.26.4",
    "data": "01/12/2026",
    "itens": [
