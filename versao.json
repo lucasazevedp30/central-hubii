@@ -1,8 +1,8 @@
 {
-  "versao": "2.27.0",
-  "arquivo": "versoes/hubii-central-2.27.0.zip",
-  "sha256": "b48fdfbf744b6406b115c3813669e53dc695ac07453211217893533af25030ea",
-  "tamanho": 1023578,
-  "data": "2026-12-03T14:00:31Z",
-  "novidades": "- Imprimir descritivos e Imprimir etiquetas (painel) não reiniciam mais o Chrome da Central quando ele já está aberto: trocam a impressora padrão, ligam o ajudante (etiquetas) e usam a aba do Hubii que já está aberta.\n- Se a impressão sair na impressora errada, use o link \"Reiniciar o Chrome e imprimir\" no cartão (é o jeito antigo).\n- Imprimir descritivos avisa se o ajudante das etiquetas ainda estiver ligado (feche a janela dele antes)."
+  "versao": "2.27.1",
+  "arquivo": "versoes/hubii-central-2.27.1.zip",
+  "sha256": "06d5f6f8b8a121f11d8a205bf2832fdb0c1e0797138a34b94136a8c2a05c79b3",
+  "tamanho": 1023615,
+  "data": "2026-12-04T11:42:55Z",
+  "novidades": "- Textos: tirado \"(sem reiniciar)\" dos cartões de impressão; a janela de pendências agora se chama \"Verificação de pendências no Hubii\"."
 }

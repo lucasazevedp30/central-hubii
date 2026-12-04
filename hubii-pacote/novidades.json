@@ -1,6 +1,13 @@
 {
  "versoes": [
   {
+   "v": "2.27.1",
+   "data": "04/12/2026",
+   "itens": [
+    "Textos: tirado \"(sem reiniciar)\" dos cartões de impressão; a janela de pendências agora se chama \"Verificação de pendências no Hubii\"."
+   ]
+  },
+  {
    "v": "2.27.0",
    "data": "03/12/2026",
    "itens": [
