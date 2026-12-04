@@ -1,8 +1,8 @@
 {
-  "versao": "2.27.1",
-  "arquivo": "versoes/hubii-central-2.27.1.zip",
-  "sha256": "06d5f6f8b8a121f11d8a205bf2832fdb0c1e0797138a34b94136a8c2a05c79b3",
-  "tamanho": 1023615,
-  "data": "2026-12-04T11:42:55Z",
-  "novidades": "- Textos: tirado \"(sem reiniciar)\" dos cartões de impressão; a janela de pendências agora se chama \"Verificação de pendências no Hubii\"."
+  "versao": "2.28.0",
+  "arquivo": "versoes/hubii-central-2.28.0.zip",
+  "sha256": "c3554df0f438e3f91bba0e4aa27d9e0a28a06228874eae29864ff8c453385ef5",
+  "tamanho": 1035363,
+  "data": "2026-12-04T19:06:48Z",
+  "novidades": "- A Central agora também roda no Linux (o mesmo pacote): instale com \"bash instalar-linux.sh\" (veja INSTALAR-LINUX.txt).\n- No Linux não há ajudante de etiquetas: cada etiqueta vai direto para a impressora de etiqueta, e a de descritivo fica sempre como padrão.\n- Nova área \"Impressoras\" em Ajuda e backup (no Linux): escolher a de descritivo e a de etiqueta, e botões de teste.\n- No Windows nada muda."
 }

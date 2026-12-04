@@ -1,6 +1,16 @@
 {
  "versoes": [
   {
+   "v": "2.28.0",
+   "data": "04/12/2026",
+   "itens": [
+    "A Central agora também roda no Linux (o mesmo pacote): instale com \"bash instalar-linux.sh\" (veja INSTALAR-LINUX.txt).",
+    "No Linux não há ajudante de etiquetas: cada etiqueta vai direto para a impressora de etiqueta, e a de descritivo fica sempre como padrão.",
+    "Nova área \"Impressoras\" em Ajuda e backup (no Linux): escolher a de descritivo e a de etiqueta, e botões de teste.",
+    "No Windows nada muda."
+   ]
+  },
+  {
    "v": "2.27.1",
    "data": "04/12/2026",
    "itens": [
