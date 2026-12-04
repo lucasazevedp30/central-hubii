@@ -10,7 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 try {
     $abertos = @()
-    try { $abertos = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($Raiz.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }) } catch { }
+    if ($IsLinux) { $abertos = @(@(& ps -eo 'args=' 2>$null) | Where-Object { $_ -notmatch '^\S*(pwsh|powershell)' -and $_ -match '--user-data-dir=' -and $_.IndexOf($Raiz.TrimEnd('/'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }) }  # Linux (2.28.0)
+    else { try { $abertos = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($Raiz.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }) } catch { } }
     if ($abertos.Count -gt 0) { Write-Host '    Chrome da Central ainda aberto: nao mexi nos pop-ups.'; exit 2 }
     $arq = Join-Path (Join-Path $Raiz $Perfil) 'Preferences'
     if (-not (Test-Path -LiteralPath $arq)) { Write-Host "    Nao achei o perfil em: $arq"; exit 3 }

@@ -70,7 +70,7 @@ footer .esp{flex:1}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:11px 18px;border-radius:10px;font-size:13.5px;display:none;max-width:80%;z-index:20}
 .fundoModal{position:fixed;inset:0;background:#1b1f4880;display:none;align-items:center;justify-content:center;z-index:30}
 .modal{background:#fff;border-radius:14px;padding:20px 22px;max-width:460px;box-shadow:0 10px 40px #0004}
-.modal p{margin:0 0 16px;line-height:1.5}
+.modal p{margin:0 0 16px;line-height:1.5;white-space:pre-line}
 .modal .bts{display:flex;gap:8px;justify-content:flex-end}
 .desligado{display:none;text-align:center;padding:80px 20px;color:var(--suave)}
 .abas{display:flex;gap:4px;margin:-4px 0 16px;border-bottom:1px solid var(--borda)}
@@ -324,6 +324,20 @@ footer .esp{flex:1}
         <p><b>Finalizar venda não tem como desfazer.</b></p>
       </div>
     </div>
+    <div class="rot" id="impCard" style="display:none">
+      <div class="nome">Impressoras (Linux)</div>
+      <div class="desc">
+        <p>No Linux a Central deixa a impressora de <b>descritivo</b> como padrão (o Chrome da Central imprime nela) e manda cada <b>etiqueta</b> direto para a impressora de etiqueta, sem ajudante. A lista vem do CUPS (as impressoras instaladas neste computador).</p>
+      </div>
+      <label class="mut" style="font-size:12.5px">Descritivo (térmica de nota) <select id="impDesc" style="width:100%;margin-top:3px"></select></label>
+      <label class="mut" style="font-size:12.5px">Etiqueta <select id="impEtq" style="width:100%;margin-top:3px"></select></label>
+      <details><summary style="cursor:pointer;font-size:12.5px" class="mut">Opções da etiqueta (avançado)</summary>
+        <input id="impOpc" style="width:100%;margin-top:4px" placeholder="-o fit-to-page">
+        <p class="mut" style="font-size:12px;margin:4px 0 0">Padrão: -o fit-to-page (ajusta o PDF ao tamanho da etiqueta). Se sair cortada ou pequena, me mande uma foto.</p>
+      </details>
+      <div><button class="pri" id="impSalvar">Salvar</button> <button id="impTDesc">Testar descritivo</button> <button id="impTEtq">Testar etiqueta</button></div>
+      <div class="mut" id="impMsg" style="font-size:12.5px;margin-top:6px"></div>
+    </div>
     <div class="rot">
       <div class="nome">Atualizar a Central</div>
       <div class="desc">
@@ -429,6 +443,7 @@ const hojeIni = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.g
 
 function toast(m) { const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 4500); }
 function perguntar3(txt, b1, b2) { return new Promise(r => { const sim = $('fmSim'), nao = $('fmNao'); const extra = el('button', '', b2); sim.textContent = b1; nao.before(extra); $('fmTxt').textContent = txt; $('fm').style.display = 'flex'; const fim = v => { $('fm').style.display = 'none'; extra.remove(); sim.textContent = 'Continuar'; r(v); }; sim.onclick = () => fim(1); extra.onclick = () => fim(2); nao.onclick = () => fim(0); }); }
+function avisar(txt) { return new Promise(r => { const sim = $('fmSim'), nao = $('fmNao'); $('fmTxt').textContent = txt; nao.style.display = 'none'; sim.textContent = 'Entendi'; $('fm').style.display = 'flex'; sim.onclick = () => { $('fm').style.display = 'none'; nao.style.display = ''; sim.textContent = 'Continuar'; r(true); }; }); }
 function perguntar(txt) { return new Promise(r => { $('fmTxt').textContent = txt; $('fm').style.display = 'flex'; $('fmSim').onclick = () => { $('fm').style.display = 'none'; r(true); }; $('fmNao').onclick = () => { $('fm').style.display = 'none'; r(false); }; }); }
 
 async function acao(a, confirmado, extra) {
@@ -439,6 +454,7 @@ async function acao(a, confirmado, extra) {
       if (j.alternativa) { const r = await perguntar3(j.confirmar, 'Fechar e reabrir', 'Abrir sem fechar'); if (r === 1) return acao(a, true, extra); if (r === 2) return acao(a, false, Object.assign({ semFechar: true }, extra || {})); return; }
       if (await perguntar(j.confirmar)) return acao(a, true, extra); return;
     }
+    if (j.aviso) await avisar(j.aviso);
     toast(j.msg || (j.ok ? 'Feito.' : 'Não deu certo.'));
     if (a === 'desligar') { $('tela').style.display = 'none'; $('desligado').style.display = 'block'; clearInterval(loop); }
   } catch (e) { toast('O painel não respondeu. A janela preta do painel está aberta?'); }
@@ -475,15 +491,23 @@ function desenhar(s) {
   const deHoje = fs.filter(f => f.dia === s.data);
   const paginas = vivas.flatMap(f => (f.paginas || []).map(p => Object.assign({ idade: f.idade }, p)));
   const imp = s.impressoras || {}, pr = s.processos || {};
+  const LNX = s.sistema === 'linux'; aplicarSistema(s);
 
   // status
   const ch = $('chips'); ch.replaceChildren();
   ch.append(vivas.length ? chip('Extensão conectada' + (vivas.length > 1 ? ' (' + vivas.length + ' Chromes)' : ''), 'ok') : chip('Extensão sem sinal', 'er'));
+  if (LNX) {
+    const nd = imp.descNome || 'descritivo', ne = imp.etqNome || '';
+    ch.append(imp.mp === 'ok' ? chip(nd + ' pronta', 'ok') : imp.mp === 'offline' ? chip(nd + ': CUPS diz pausada', 'av') : chip(imp.descNome ? nd + ' não encontrada' : 'Escolha a impressora de descritivo', 'er'));
+    ch.append(!ne ? chip('Sem impressora de etiqueta', 'av') : imp.argox === 'ok' ? chip(ne + ' pronta (etiqueta)', 'ok') : imp.argox === 'offline' ? chip(ne + ': CUPS diz pausada', 'av') : chip(ne + ' não encontrada', 'av'));
+    if (imp.padrao) ch.append(chip('Padrão: ' + imp.padrao, imp.padrao === imp.descNome ? '' : 'av'));
+  } else {
   ch.append(imp.mp === 'ok' ? chip('MP-4200 TH pronta', 'ok') : imp.mp === 'offline' ? chip('MP-4200 TH: Windows diz offline', 'av') : imp.mp === 'ausente' ? chip('MP-4200 TH não instalada', 'er') : chip('MP-4200 TH: sem informação'));
   // A Argox costuma aparecer "offline" no Windows mesmo imprimindo normalmente: só avisa se ela não estiver instalada.
   if (imp.argox === 'ok' || imp.argox === 'offline') ch.append(chip('Argox instalada', 'ok'));
   else if (imp.argox === 'ausente') ch.append(chip('Argox não instalada', 'av'));
   if (imp.padrao) ch.append(chip('Padrão: ' + imp.padrao.replace(' series PPLA', ''), /MP-4200/.test(imp.padrao) || pr.ajudante ? '' : 'av'));
+  }
   if (pr.ajudante) ch.append(chip('Ajudante de etiquetas ligado', 'ok'));
   ch.append(chip(pr.chromeCentral ? 'Chrome da Central aberto' : 'Chrome da Central fechado', pr.chromeCentral ? 'ok' : ''));
   if (s.nuvem && s.nuvem.ligada) ch.append(chip(s.nuvem.erro ? 'Planilha na nuvem: com erro' : 'Planilha na nuvem' + (s.nuvem.ok ? ' · enviado às ' + s.nuvem.ok : ''), s.nuvem.erro ? 'av' : 'ok'));
@@ -518,8 +542,9 @@ function desenhar(s) {
     a.append(b); al.append(a);
   }
   if (s.nuvem && s.nuvem.ligada && s.nuvem.erro) avisa('Planilha na nuvem: ' + s.nuvem.erro, 'av');
-  if (imp.mp === 'offline') avisa('O Windows diz que a MP-4200 TH está offline. Se ela estiver imprimindo normalmente, pode ignorar; senão, confira o cabo e se ela está ligada.', 'av');
-  if (imp.padrao && !/MP-4200/.test(imp.padrao) && !pr.ajudante) avisa('A impressora padrão está em "' + imp.padrao + '" e o ajudante de etiquetas está desligado. Se já terminou as etiquetas, use "Voltar a MP-4200 como padrão".', 'av');
+  if (LNX) { if (imp.padrao && imp.descNome && imp.padrao !== imp.descNome) avisa('A impressora padrão está em "' + imp.padrao + '", não na de descritivo (' + imp.descNome + '). Use "Voltar a ' + imp.descNome + ' como padrão".', 'av'); }
+  else if (imp.mp === 'offline') avisa('O Windows diz que a MP-4200 TH está offline. Se ela estiver imprimindo normalmente, pode ignorar; senão, confira o cabo e se ela está ligada.', 'av');
+  if (!LNX && imp.padrao && !/MP-4200/.test(imp.padrao) && !pr.ajudante) avisa('A impressora padrão está em "' + imp.padrao + '" e o ajudante de etiquetas está desligado. Se já terminou as etiquetas, use "Voltar a MP-4200 como padrão".', 'av');
 
   // números do dia
   const soma = k => Math.max(0, ...deHoje.map(f => (f.hoje && f.hoje[k] && f.hoje[k].n) || 0));
@@ -594,7 +619,7 @@ document.querySelectorAll('.aba').forEach(b => b.onclick = () => {
   vista = b.dataset.v;
   if (vista === 'vNovid') carregarNovidades();
   if (vista === 'vDesemp') mostrarDesemp();
-  if (vista === 'vAjuda') carregarNuvem();
+  if (vista === 'vAjuda') { carregarNuvem(); carregarImpressoras(); }
   if (vista === 'vHist' || vista === 'vCompra') carregarHist().then(() => vista === 'vHist' ? mostrarHist() : mostrarCompra());
   if (vista === 'vPend') carregarPend().then(mostrarPend);
 });
@@ -1401,6 +1426,34 @@ $('atBaixar').onclick = async () => {
 // confere ao abrir o painel (depois de 5 s, para não atrasar a tela) e a cada 6 horas
 setTimeout(() => buscarOnline(false), 5000);
 setInterval(() => buscarOnline(true), 6 * 3600 * 1000);
+
+// ---------- Linux (2.28.0): textos dos cartões e escolha de impressoras
+let SIS_APLICADO = '';
+function aplicarSistema(s) {
+  const imp = s.impressoras || {}; const chave = s.sistema + '|' + (imp.descNome || '') + '|' + (imp.etqNome || '');
+  if (chave === SIS_APLICADO) return; SIS_APLICADO = chave;
+  if (s.sistema !== 'linux') return;
+  const nd = imp.descNome || 'impressora de descritivo', ne = imp.etqNome || 'impressora de etiqueta';
+  const dsc = (id, nome, desc, bt) => { const c = cartoes[id]; if (!c) return; const d = c.st.closest('.rot'); if (nome) d.querySelector('.nome').textContent = nome; d.querySelector('.desc').textContent = desc; if (bt) d.querySelector('button').textContent = bt; };
+  dsc('descritivos', '', 'Deixa a ' + nd + ' como padrão e usa o Hubii já aberto no Chrome da Central; fatura cada pedido depois do seu Confirmar.');
+  dsc('etiquetas', '', 'Cada etiqueta vai direto para a ' + ne + ' (sem ajudante), na mesma ordem dos descritivos; nenhuma sai repetida.');
+  dsc('voltarmp', 'Voltar a ' + nd + ' como padrão', 'Use se outra impressora virou a padrão do Linux.', 'Voltar a padrão');
+  $('impCard').style.display = ''; $('bAntiga').style.display = 'none';
+  $('desligado').querySelector('p').textContent = 'Para abrir de novo, use o atalho "Central Hubii" no menu de aplicativos.';
+}
+async function carregarImpressoras() {
+  try {
+    const j = await (await fetch('/api/impressoras', { cache: 'no-store' })).json();
+    if (j.sistema !== 'linux') return;
+    const encher = (sel, atual, vazio) => { sel.replaceChildren(el('option', '', vazio)); sel.firstChild.value = ''; (j.lista || []).forEach(p => { const o = el('option', '', p.nome + (p.padrao ? ' (padrão)' : '') + (p.offline ? ' (pausada)' : '')); o.value = p.nome; sel.append(o); }); sel.value = atual || ''; };
+    encher($('impDesc'), j.desc, '(escolha)'); encher($('impEtq'), j.etq, '(nenhuma)');
+    $('impOpc').value = j.opcEtq || '';
+    if (!(j.lista || []).length) $('impMsg').textContent = 'O Linux não mostrou nenhuma impressora (CUPS). Peça para instalar a impressora no sistema e abra esta aba de novo.';
+  } catch (e) {}
+}
+$('impSalvar').onclick = async () => { await acao('impressoras', false, { desc: $('impDesc').value, etq: $('impEtq').value, opcEtq: $('impOpc').value }); SIS_APLICADO = ''; carregarImpressoras(); };
+$('impTDesc').onclick = () => acao('impteste', false, { qual: 'desc' });
+$('impTEtq').onclick = () => acao('impteste', false, { qual: 'etq' });
 
 async function atualizar() {
   try { const r = await fetch('/api/estado', { cache: 'no-store' }); ULT_ESTADO = await r.json(); desenhar(ULT_ESTADO); $('atVer').textContent = ULT_ESTADO.versaoPasta || '–'; }

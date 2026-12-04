@@ -22,6 +22,7 @@ vendidos pelo Hubii. O código fica em `hubii-pacote/` (é exatamente o que vai 
 | .bat | trocam a impressora padrão e abrem o navegador certo |
 | Ajudantes .ps1 | `ajudante-etiquetas.ps1` (Ctrl+P/Ctrl+W, cada etiqueta só uma vez), `chrome-central.ps1`, `navegador-normal.ps1`, `limpar-impressora-chrome.ps1`, `liberar-popups-central.ps1` |
 | Janela antiga (reserva) | `central-hubii.ps1` |
+| Linux (2.28.0) | `instalar-linux.sh` (copia para ~/CentralHubii, baixa pwsh portátil, cria atalho), `central-hubii.sh` (liga o painel com pwsh), `INSTALAR-LINUX.txt` |
 
 Dados ficam fora da pasta: `%LOCALAPPDATA%\CentralHubii` (historico.ndjson, pendencias, backups,
 versoes, atualizacao) e no `chrome.storage.local` da extensão. Nunca mandar o usuário "Remover" a
@@ -151,5 +152,18 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   `content.js` ao abrir com `?central=`; `background.js` manda `souCentral`). A extensão (`abrirRotina`) recarrega a aba do
   Hubii já aberta (a ativa) com `?central=<modo>`; sem marca, abre uma aba nova. Descritivos recusa com o ajudante ligado.
   Link "Reiniciar o Chrome e imprimir" = jeito antigo (.bat). Funcionou na loja em 03/12 com poucas etiquetas.
+- Linux (2.28.0): o MESMO pacote roda no Linux com PowerShell 7 (`$SO_LINUX = [bool]$IsLinux` no `painel-servidor.ps1`; no
+  Windows 5.1 `$IsLinux` não existe = falso). Dados em `~/.local/share/CentralHubii`, Chrome da Central em
+  `~/.local/share/CentralHubiiChrome`, painel numa janela `--app` com perfil próprio (`CentralHubiiPainel`). Processos por
+  `ps` (`Processos`, `ChromeCentralAberto` exige `--user-data-dir=...CentralHubiiChrome`), impressoras pelo CUPS
+  (`ImpLista` com `LC_ALL=C lpstat`, `MudarPadrao` = `lpoptions -d`). Impressoras escolhidas no painel (Ajuda e backup >
+  Impressoras, `impressoras.json`: desc, etq, opcEtq). Descritivo: Chrome da Central com `--kiosk-printing` na padrão do
+  CUPS (sempre a de descritivo). Etiqueta: SEM ajudante: com `dataset.centralEtqPdf=1` o `hook-etiqueta.js` manda o PDF
+  (`etiqueta-pdf`), `content.js` confere o pedido no PDF e pede `imprimir-pdf` ao `background.js`, que chama
+  `POST /api/imprimir` (`lp -d <etq> <opcEtq>`) e só fecha a aba da etiqueta (filha da aba do Hubii) se o CUPS aceitou.
+  A extensão sabe o sistema pela resposta do `/api/ext` (`central_sistema`, `central_imps`). Testado só em simulação
+  (Linux daqui com CUPS e Chrome de mentira, pwsh portátil baixado pelo instalador, Playwright no painel e no hook);
+  1º teste real: PC Linux da Central de Vendas (MP-4200_HS). Se o descritivo não imprimir pelo Chrome no Linux (na Central
+  de Vendas o diálogo do Chrome travou), plano B: gerar o PDF do descritivo e mandar pelo mesmo `/api/imprimir` (tipo desc).
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.

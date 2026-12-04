@@ -12,7 +12,8 @@ try {
     $soCentral = [bool]$Raiz
     if (-not $Raiz) { $Raiz = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data' }
     if ($soCentral) {
-        $abertos = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($Raiz.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        if ($IsLinux) { $abertos = @(@(& ps -eo 'args=' 2>$null) | Where-Object { $_ -notmatch '^\S*(pwsh|powershell)' -and $_ -match '--user-data-dir=' -and $_.IndexOf($Raiz.TrimEnd('/'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }) }  # Linux (2.28.0)
+        else { $abertos = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($Raiz.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }) }
         if ($abertos.Count -gt 0) { Write-Host '    Chrome da Central ainda aberto: nao mexi nas preferencias.'; exit 2 }
     } elseif (Get-Process -Name chrome, brave -ErrorAction SilentlyContinue) { Write-Host '    Chrome ainda aberto: nao mexi nas preferencias.'; exit 2 }
     $arq = Join-Path (Join-Path $Raiz $Perfil) 'Preferences'

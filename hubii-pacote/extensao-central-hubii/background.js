@@ -6,12 +6,40 @@ chrome.runtime.onMessage.addListener((m, s) => {
   if (!m || m.central !== 'fechar-abas' || !s || !s.tab) return;
   ler().then(a => { const t = s.tab.id; const i = a.indexOf(t); if (m.ativo && i < 0) a.push(t); if (!m.ativo && i >= 0) a.splice(i, 1); guardar(a); });
 });
+// abas abertas a partir de outra (a etiqueta abre assim): lembra por 2 min para a impressão direta do Linux fechar a certa
+const filhas = new Map(); // id da aba nova -> { pai, t }
 chrome.tabs.onCreated.addListener(async tab => {
   try {
     if (tab.openerTabId == null) return;
+    filhas.set(tab.id, { pai: tab.openerTabId, t: Date.now() });
+    for (const [k, v] of filhas) if (Date.now() - v.t > 120000) filhas.delete(k);
     const a = await ler(); if (!a.includes(tab.openerTabId)) return;
     setTimeout(() => { chrome.tabs.remove(tab.id).catch(() => {}); }, 700);
   } catch (e) {}
+});
+
+// ---------- Linux (2.28.0): a etiqueta vai direto para a impressora (CUPS) pelo painel, sem ajudante nem Ctrl+P.
+// A página do Hubii manda o PDF; aqui ele segue para o painel e, se imprimiu, a aba da etiqueta é fechada.
+const fecharFilhaDe = async (pai, desde) => {
+  for (let i = 0; i < 20; i++) {
+    const ids = [...filhas].filter(([, v]) => v.pai === pai && v.t >= desde - 2000).map(([k]) => k);
+    if (ids.length) { for (const k of ids) { filhas.delete(k); try { await chrome.tabs.remove(k); } catch (e) {} } return true; }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return false;
+};
+chrome.runtime.onMessage.addListener((m, s, responder) => {
+  if (!m || m.central !== 'imprimir-pdf' || !s || !s.tab) return;
+  const desde = m.desde || Date.now() - 30000;
+  (async () => {
+    try {
+      const r = await fetch('http://localhost:8765/api/imprimir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Central': '1' }, body: JSON.stringify({ tipo: m.tipo, pedido: String(m.pedido), pdf: m.pdf }) });
+      const j = await r.json();
+      if (j && j.ok) await fecharFilhaDe(s.tab.id, desde);
+      responder(j || { ok: false, msg: 'resposta vazia do painel' });
+    } catch (e) { responder({ ok: false, msg: 'o painel não respondeu (ele está ligado?)' }); }
+  })();
+  return true;
 });
 
 // ---------- Painel local da Central (http://localhost:8765)
@@ -74,6 +102,7 @@ const enviarPainel = async forcar => {
       if (j.histOk && hist.length) await histConfirmar(hist);
       if (j.evOk && r0.ev && r0.ev.length) { await chrome.storage.local.set({ painel_ev_ack: Math.max(...r0.ev.map(e => e.t)) }); cacheDia.t = 0; }
       if (pd && j.pendOk) pendEnviado = pd.sig;
+      if (j.sistema) { const sis = { central_sistema: j.sistema, central_imps: j.imps || {} }; const at = await chrome.storage.local.get(['central_sistema', 'central_imps']); if (JSON.stringify(at) !== JSON.stringify(sis)) await chrome.storage.local.set(sis); }
       (j.ordens || []).forEach(o => {
         if (o.acao === 'parar') for (const id of paginas.keys()) chrome.tabs.sendMessage(id, { central: 'painel-parar' }).catch(() => {});
         if (o.acao === 'backup') fazerBackup(o.id, fonte).catch(() => {});

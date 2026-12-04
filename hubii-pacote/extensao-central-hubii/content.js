@@ -126,6 +126,25 @@ window.addEventListener('message', ev => {
   } catch (e) {}
 });
 
+/* ---------- Linux (2.28.0): etiqueta direto na impressora (CUPS) pelo painel ---------- */
+// No Linux não há ajudante de Ctrl+P: o hook-etiqueta.js manda o PDF, o painel imprime com lp e a aba da etiqueta é fechada.
+let SIS = { sistema: 'windows', imps: {} };
+const lerSis = async () => { try { const o = await chrome.storage.local.get(['central_sistema', 'central_imps']); SIS = { sistema: o.central_sistema || 'windows', imps: o.central_imps || {} }; } catch (e) {} return SIS; };
+lerSis();
+const etqDireto = () => SIS.sistema === 'linux';
+const impDesc = () => (etqDireto() && SIS.imps.desc) || 'MP-4200 TH';
+const impEtq = () => (etqDireto() && SIS.imps.etq) || 'Argox';
+let pdfEspera = null;
+window.addEventListener('message', ev => {
+  const d = ev.data; if (ev.source !== window || !d || d.central !== 'etiqueta-pdf' || typeof d.pdf !== 'string') return;
+  if (pdfEspera) pdfEspera(d);
+});
+const esperarPdf = seg => new Promise(r => { const t = setTimeout(() => { pdfEspera = null; r(null); }, seg * 1000); pdfEspera = d => { clearTimeout(t); pdfEspera = null; r(d); }; });
+const imprimirPdfDireto = (id, d, desde) => new Promise(r => {
+  try { chrome.runtime.sendMessage({ central: 'imprimir-pdf', tipo: 'etq', pedido: String(id), pdf: d.pdf, desde }, resp => r(resp || { ok: false, msg: 'sem resposta da extensão' + (chrome.runtime.lastError ? ': ' + chrome.runtime.lastError.message : '') })); }
+  catch (e) { r({ ok: false, msg: e.message }); }
+});
+
 /* ---------- leitura da tela do Hubii (por texto) ---------- */
 const todasFolhas = () => [...document.querySelectorAll('body *')].filter(e => e.children.length === 0 && vis(e) && !e.closest('#central-hubii-raiz'));
 const regiaoTabela = () => {
@@ -543,7 +562,7 @@ async function rodarDescritivos() {
   limparRaiz('ch-caixa');
   const r = await janelaLista({
     titulo: 'Descritivos: conferir antes de faturar', rotulo: MODO.rotulo,
-    subtitulo: 'Nada foi faturado ainda. Confira se esta lista é igual à da tela; ao confirmar, cada pedido é faturado e o descritivo sai na MP-4200 TH, nesta ordem.',
+    subtitulo: 'Nada foi faturado ainda. Confira se esta lista é igual à da tela; ao confirmar, cada pedido é faturado e o descritivo sai na ' + impDesc() + ', nesta ordem.',
     tela: dados.tela, totalTela: dados.totalTela, itens: dados.itens,
     infos: [fonteLista(), 'Faturar emite nota fiscal e não dá para desfazer. Ao confirmar, estes pedidos entram na memória que a rotina de Etiquetas vai usar, na mesma ordem.'],
     verbo: n => 'Confirmar e faturar ' + n + ' pedido(s)', aviso: 'Faturar emite nota fiscal e não dá para desfazer.',
@@ -653,10 +672,10 @@ async function rodarEtiquetas() {
   limparRaiz('ch-caixa');
   const cfg = {
     titulo: 'Etiquetas: conferir antes de imprimir', rotulo: MODO.rotulo,
-    subtitulo: 'Nada foi impresso ainda. A ordem abaixo é a dos descritivos. Desmarque o que não quiser e confirme; as etiquetas saem na Argox, uma por vez.',
+    subtitulo: 'Nada foi impresso ainda. A ordem abaixo é a dos descritivos. Desmarque o que não quiser e confirme; as etiquetas saem na ' + impEtq() + ', uma por vez.',
     tela: dados.tela, totalTela: dados.totalTela, itens: dados.itens, infos: infosDe(dados),
     permiteAdicionar: true, notaAdicionado: 'adicionado por você (precisa estar em Esperando Expedição)',
-    verbo: n => 'Confirmar e imprimir ' + n + ' etiqueta(s)', aviso: 'Confirme que a Argox é a impressora padrão e que o ajudante do PowerShell está aberto.',
+    verbo: n => 'Confirmar e imprimir ' + n + ' etiqueta(s)', aviso: etqDireto() ? 'As etiquetas vão direto para a ' + impEtq() + ' (sem ajudante).' : 'Confirme que a Argox é a impressora padrão e que o ajudante do PowerShell está aberto.',
     reler: async () => { try { const d = await levantarEtiquetas(); cfg.infos.length = 0; infosDe(d).forEach(x => cfg.infos.push(x)); return d; } catch (e) { return null; } }
   };
   const r = await janelaLista(cfg);
@@ -687,16 +706,39 @@ async function executarEtiquetas(ids, info) {
       const et = await esperar(() => { const b = botao('imprimir etiqueta'); return b && !b.disabled ? b : null; }, ESPERA_MIN * 60);
       if (!et) { log('#' + id + ': botão "Imprimir etiqueta" não liberou em ' + ESPERA_MIN + ' min. Parei para manter a ordem.'); erroFatal = true; break; }
       rod.meio = id; rodadaGravar(rod);
-      et.click(); log('#' + id + ': cliquei em "Imprimir etiqueta"; aguardando a aba abrir...');
-      let abriu = await esperar(() => document.visibilityState === 'hidden', 10, true);
-      for (let t = 2; !abriu && t <= 3; t++) {
-        log('#' + id + ': a aba da etiqueta não abriu; clicando de novo (tentativa ' + t + ' de 3)...');
-        const b2 = botao('imprimir etiqueta'); if (!b2) break;
-        ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(tp => b2.dispatchEvent(new MouseEvent(tp, { bubbles: true, cancelable: true, view: window })));
-        abriu = await esperar(() => document.visibilityState === 'hidden', 10, true);
+      if (etqDireto()) {
+        // Linux: o PDF da etiqueta vai direto para a impressora; só marca como impressa se o CUPS aceitou
+        await lerSis();
+        document.documentElement.dataset.centralEtqPdf = '1';
+        const desde = Date.now();
+        let pp = esperarPdf(20);
+        et.click(); log('#' + id + ': cliquei em "Imprimir etiqueta"; aguardando o PDF...');
+        let d = await pp;
+        for (let t = 2; !d && t <= 3; t++) {
+          log('#' + id + ': o PDF da etiqueta não chegou; clicando de novo (tentativa ' + t + ' de 3)...');
+          const b2 = botao('imprimir etiqueta'); if (!b2) break;
+          pp = esperarPdf(20);
+          ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(tp => b2.dispatchEvent(new MouseEvent(tp, { bubbles: true, cancelable: true, view: window })));
+          d = await pp;
+        }
+        if (!d) { log('#' + id + ': o PDF da etiqueta não chegou depois de 3 cliques (pop-up bloqueado?). Não marquei como impressa.'); erroFatal = true; break; }
+        if (d.peds && d.peds.length && !d.peds.map(String).includes(String(id))) { log('#' + id + ': o PDF que abriu é de outro pedido (' + d.peds.join(', ') + '). Não imprimi; parei para manter a ordem.'); erroFatal = true; break; }
+        const ri = await imprimirPdfDireto(id, d, desde);
+        if (!ri || !ri.ok) { log('#' + id + ': não consegui imprimir a etiqueta: ' + ((ri && ri.msg) || 'erro') + ' Não marquei como impressa.'); erroFatal = true; break; }
+        log('#' + id + ': ' + ri.msg);
+        await esperar(() => document.visibilityState === 'visible', 20, true);
+      } else {
+        et.click(); log('#' + id + ': cliquei em "Imprimir etiqueta"; aguardando a aba abrir...');
+        let abriu = await esperar(() => document.visibilityState === 'hidden', 10, true);
+        for (let t = 2; !abriu && t <= 3; t++) {
+          log('#' + id + ': a aba da etiqueta não abriu; clicando de novo (tentativa ' + t + ' de 3)...');
+          const b2 = botao('imprimir etiqueta'); if (!b2) break;
+          ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(tp => b2.dispatchEvent(new MouseEvent(tp, { bubbles: true, cancelable: true, view: window })));
+          abriu = await esperar(() => document.visibilityState === 'hidden', 10, true);
+        }
+        if (!abriu) { log('#' + id + ': a aba da etiqueta NÃO abriu depois de 3 cliques (provável pop-up bloqueado). Não marquei como impressa. Libere pop-ups para hub.hubii.co.'); erroFatal = true; break; }
+        if (!await esperar(() => document.visibilityState === 'visible', ESPERA_ABA_SEG, true)) { log('#' + id + ': a aba da etiqueta não foi fechada em ' + ESPERA_ABA_SEG + 's. Não marquei como impressa; confira a impressão e o ajudante.'); erroFatal = true; break; }
       }
-      if (!abriu) { log('#' + id + ': a aba da etiqueta NÃO abriu depois de 3 cliques (provável pop-up bloqueado). Não marquei como impressa. Libere pop-ups para hub.hubii.co.'); erroFatal = true; break; }
-      if (!await esperar(() => document.visibilityState === 'visible', ESPERA_ABA_SEG, true)) { log('#' + id + ': a aba da etiqueta não foi fechada em ' + ESPERA_ABA_SEG + 's. Não marquei como impressa; confira a impressão e o ajudante.'); erroFatal = true; break; }
       marcarImpressa(id); feitos.push(id); rod.feitos.push(id); rod.meio = null; rodadaGravar(rod); regPed(id, { etq: Date.now(), itens: lerItensTela() }); prog(feitos.length, ids.length, '#' + id);
       log('#' + id + ': etiqueta impressa e aba fechada. Últimas: ' + feitos.slice(-4).map(x => '#' + x).join(', '));
       await sleep(1500);
@@ -704,14 +746,14 @@ async function executarEtiquetas(ids, info) {
       v.click(); await esperar(() => !estaNoDetalhe(), 15); await esperar(() => lerLista().length > 0, 20); await sleep(1500);
     }
   } catch (e) { console.error(e); log('Erro inesperado: ' + e.message); erroFatal = true; }
-  rodando = false; limparBusca();
+  rodando = false; limparBusca(); delete document.documentElement.dataset.centralEtqPdf;
   const dTot = Date.now() - T0;
   if (feitos.length) reg('etiquetas', T0, { n: feitos.length, pul: 0, evit, parado: parar || ids.length > feitos.length });
   const faltam = ids.filter(x => !feitos.includes(x));
   const rel = 'Etiquetas impressas (' + feitos.length + '), em ordem: ' + feitos.join(' ') + (faltam.length ? '\nNão impressas desta rodada: ' + faltam.join(' ') : '');
   const completo = !parar && feitos.length >= ids.length;
   if (completo || (parar && !erroFatal)) rodadaFim();
-  fimCaixa((completo ? 'Concluído: ' : 'Parou: ') + feitos.length + ' etiqueta(s) confirmada(s)' + (feitos.length ? ' (de #' + feitos[0] + ' a #' + feitos[feitos.length - 1] + ')' : '') + (faltam.length ? '. Faltaram ' + faltam.length + ' da seleção.' : '.') + ' Ao terminar, feche a janela do ajudante: a MP-4200 volta a ser a impressora padrão. Tempo: ' + durTxt(dTot) + (feitos.length ? ' (média de ' + durTxt(dTot / feitos.length) + ' por etiqueta)' : '') + '.', rel, { estado: completo ? 'ok' : 'parou', stats: [['Tempo total', durTxt(dTot)], ['Média por etiqueta', feitos.length ? durTxt(dTot / feitos.length) : '-'], ['Repetições evitadas', String(evit)]] });
+  fimCaixa((completo ? 'Concluído: ' : 'Parou: ') + feitos.length + ' etiqueta(s) confirmada(s)' + (feitos.length ? ' (de #' + feitos[0] + ' a #' + feitos[feitos.length - 1] + ')' : '') + (faltam.length ? '. Faltaram ' + faltam.length + ' da seleção.' : '.') + ' ' + (etqDireto() ? '' : 'Ao terminar, feche a janela do ajudante: a MP-4200 volta a ser a impressora padrão. ') + 'Tempo: ' + durTxt(dTot) + (feitos.length ? ' (média de ' + durTxt(dTot / feitos.length) + ' por etiqueta)' : '') + '.', rel, { estado: completo ? 'ok' : 'parou', stats: [['Tempo total', durTxt(dTot)], ['Média por etiqueta', feitos.length ? durTxt(dTot / feitos.length) : '-'], ['Repetições evitadas', String(evit)]] });
 }
 
 
@@ -802,7 +844,7 @@ async function rodarReimprimir() {
     subtitulo: 'Nada será faturado. Marque os pedidos cujo descritivo você quer imprimir de novo; cada um é aberto e só o botão "Imprimir Descritivo" é clicado.',
     tela: dados.tela, totalTela: null, itens: dados.itens, semConferenciaTela: true, permiteAdicionar: true, aPartirDaqui: true,
     infos: ['Lista = os pedidos dos descritivos das últimas 72 horas, na ordem em que saíram. Se o papel acabou no meio, use "daqui até o fim" no primeiro que não saiu. Pedidos que não estão na lista podem ser adicionados pelo número.', 'Confirme que a MP-4200 TH é a impressora padrão (o jeito mais seguro é abrir pelo botão "Reimprimir descritivos" da janela da Central no Windows) e que a impressora tem papel.'],
-    verbo: n => 'Confirmar e reimprimir ' + n + ' descritivo(s)', aviso: 'Não fatura nada. Só imprime o descritivo de cada pedido marcado, na MP-4200 TH.',
+    verbo: n => 'Confirmar e reimprimir ' + n + ' descritivo(s)', aviso: 'Não fatura nada. Só imprime o descritivo de cada pedido marcado, na ' + impDesc() + '.',
     reler: async () => levantarReimpressao()
   });
   if (!r) { lancador(); return; }
@@ -1012,8 +1054,8 @@ function lancador() {
   const usa = (g, nome) => () => { if (window[g]) window[g][nome](); else alert('Esta função não carregou. Recarregue a página (F5).'); };
   const l = U.lancador([
     { nome: 'Impressão', itens: [
-      { nome: 'Imprimir descritivos', dica: 'Fatura e imprime na MP-4200 TH', icone: 'imprimir', f: () => iniciar('descritivos') },
-      { nome: 'Imprimir etiquetas', dica: 'Na mesma ordem, na Argox', icone: 'etiqueta', f: () => iniciar('etiquetas') },
+      { nome: 'Imprimir descritivos', dica: 'Fatura e imprime na ' + impDesc(), icone: 'imprimir', f: () => iniciar('descritivos') },
+      { nome: 'Imprimir etiquetas', dica: 'Na mesma ordem, na ' + impEtq(), icone: 'etiqueta', f: () => iniciar('etiquetas') },
       { nome: 'Reimprimir descritivos', dica: 'Escolha os pedidos; não fatura nada', icone: 'imprimir', f: () => iniciar('reimprimir') },
       { nome: 'Ler códigos BR (sem imprimir)', dica: 'Recupera o BR dos pedidos sem memória', icone: 'etiqueta', f: () => iniciar('lerbr') },
       { nome: 'Conferir despacho (bipar)', dica: 'Bipe as etiquetas e veja o que falta', icone: 'conferir', f: usa('__centralConf', 'abrir') } ] },
@@ -1112,7 +1154,7 @@ async function oferecerRetomada() {
       : ' #' + r.meio + ': cliquei em imprimir a etiqueta, mas não tive confirmação de que ela saiu. Marque para imprimir de novo. Marque só se ela NÃO saiu.'));
     box.append(lab); corpo.append(box);
   }
-  corpo.append(h('div', 'ch-aviso ch-info', desc ? 'Antes de continuar, confira que a MP-4200 TH está como impressora padrão.' : 'Antes de continuar, confira que a Argox está como impressora padrão e que o ajudante de etiquetas está aberto (se não estiver, feche esta janela e use Imprimir etiquetas no painel: a lista vem certa, sem repetir).'));
+  corpo.append(h('div', 'ch-aviso ch-info', desc ? 'Antes de continuar, confira que a ' + impDesc() + ' está como impressora padrão.' : etqDireto() ? 'As etiquetas vão direto para a ' + impEtq() + ' (sem ajudante).' : 'Antes de continuar, confira que a Argox está como impressora padrão e que o ajudante de etiquetas está aberto (se não estiver, feche esta janela e use Imprimir etiquetas no painel: a lista vem certa, sem repetir).'));
   const bOk = h('button', 'ch-b', 'Continuar de onde parou');
   const bDepois = h('button', 'ch-s', 'Decidir depois');
   const bDesc = h('button', 'ch-s', 'Descartar');

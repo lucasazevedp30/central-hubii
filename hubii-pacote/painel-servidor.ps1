@@ -11,13 +11,37 @@ if (-not (Test-Path $chrome)) {
     $outro = @("${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe", "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "${env:ProgramFiles(x86)}\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if ($outro) { $chrome = $outro }
 }
+# ---------- Linux (2.28.0): o mesmo painel roda no Linux com o PowerShell 7 (pwsh). $IsLinux nao existe no Windows PowerShell 5.1.
+$SO_LINUX = [bool]$IsLinux
+if ($SO_LINUX) { try { $PSStyle.OutputRendering = 'PlainText' } catch { } }  # registro sem cores
+$dadosBase = ''
+if ($SO_LINUX) {
+    $chrome = '/nao-encontrado/chrome'
+    foreach ($c in @('google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser', 'brave-browser', 'brave')) {
+        $cmd = Get-Command $c -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { $chrome = $cmd.Source; break }
+    }
+    if ($chrome -like '/nao-encontrado*') { foreach ($c in @('/opt/google/chrome/chrome', '/snap/bin/chromium', '/usr/bin/chromium')) { if (Test-Path $c) { $chrome = $c; break } } }
+    $dadosBase = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
+}
 $perfil = 'Profile 3'
+if ($SO_LINUX) { $perfil = '' }
 $urlPendencias = 'https://prod.onepet.com.br/home.php?p=caixa&s=pendencias'
 $base = "http://localhost:$Porta/"
+$NOME_PC = if ($env:COMPUTERNAME) { $env:COMPUTERNAME } else { [Environment]::MachineName }
 $ProgressPreference = 'SilentlyContinue'   # downloads ficam muito mais rapidos sem a barra de progresso
 try { $Host.UI.RawUI.WindowTitle = 'Central Hubii - painel (pode minimizar, nao feche)' } catch { }
 
 function AbrirJanelaPainel {
+    if ($SO_LINUX) {
+        # Linux: janela "aplicativo" do Chrome com um perfil so do painel (rotinas que fecham o Chrome da Central nao fecham o painel)
+        $pp = Join-Path $dadosBase 'CentralHubiiPainel'
+        try {
+            if (Test-Path $chrome) { Start-Process -FilePath $chrome -ArgumentList @("--app=$base", '--window-size=1200,880', "--user-data-dir=`"$pp`"", '--no-first-run', '--no-default-browser-check', '--class=CentralHubii') }
+            else { Start-Process -FilePath 'xdg-open' -ArgumentList @($base) }
+        } catch { }
+        return
+    }
     # Abre no Edge em modo "aplicativo" (janela propria, sem barra de endereco).
     # Usa o Edge de proposito: algumas rotinas fecham o Chrome, e o painel nao pode fechar junto.
     $edges = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")
@@ -47,7 +71,7 @@ catch {
     Write-Host 'NAO FOI POSSIVEL ligar o painel.' -ForegroundColor Red
     Write-Host ('Motivo: ' + $_.Exception.Message)
     Write-Host "Outro programa pode estar usando a porta $Porta. Me envie um print desta janela."
-    Read-Host 'Aperte Enter para fechar'
+    if (-not $SO_LINUX) { Read-Host 'Aperte Enter para fechar' }
     exit 1
 }
 
@@ -56,8 +80,9 @@ Write-Host 'Pode minimizar esta janela. Para desligar o painel, feche-a (ou use 
 if (-not $SemJanela) { AbrirJanelaPainel }
 
 # ---------- historico por pedido: um arquivo neste computador (fora da pasta da Central, para nao se perder ao atualizar)
-$histDir = Join-Path $env:LOCALAPPDATA 'CentralHubii'
-if (-not $env:LOCALAPPDATA) { $histDir = Join-Path $dir 'dados' }
+if ($SO_LINUX) { $histDir = Join-Path $dadosBase 'CentralHubii' }
+elseif (-not $env:LOCALAPPDATA) { $histDir = Join-Path $dir 'dados' }
+else { $histDir = Join-Path $env:LOCALAPPDATA 'CentralHubii' }
 $histArq = Join-Path $histDir 'historico.ndjson'
 $evArq = Join-Path $histDir 'eventos.ndjson'          # eventos de desempenho (cronometragem das rotinas), um por linha
 $recArq = Join-Path $histDir 'recusas.ndjson'           # um relatorio de recusas do Hubii por colagem (para comparar as semanas)
@@ -99,10 +124,88 @@ $verDir = Join-Path $histDir 'versoes'
 $atuDir = Join-Path $histDir 'atualizacao'
 foreach ($d in @($verDir, $atuDir)) { try { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null } } catch { } }
 $reiniciar = $false
-function LerVersao($pasta) { try { return [version](((Get-Content -Raw -Encoding UTF8 (Join-Path $pasta 'extensao-central-hubii\manifest.json')) | ConvertFrom-Json).version) } catch { return $null } }
+$impArq = Join-Path $histDir 'impressoras.json'
+$impDir = Join-Path $histDir 'impressao'
+try { if (-not (Test-Path $impDir)) { New-Item -ItemType Directory -Path $impDir -Force | Out-Null } } catch { }
+function LerVersao($pasta) { try { return [version](((Get-Content -Raw -Encoding UTF8 (Join-Path $pasta 'extensao-central-hubii/manifest.json')) | ConvertFrom-Json).version) } catch { return $null } }
+# ---------- processos e impressoras: Windows (CIM) ou Linux (ps / CUPS)
+function Processos {
+    if ($SO_LINUX) {
+        $l = @()
+        foreach ($ln in @(& ps -eo 'pid=,args=' 2>$null)) {
+            if ($ln -match '^\s*(\d+)\s+(.*)$') { $cl = $Matches[2]; $l += [pscustomobject]@{ ProcessId = [int]$Matches[1]; Name = [System.IO.Path]::GetFileName((($cl -split ' ')[0])); CommandLine = $cl } }
+        }
+        return $l
+    }
+    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='chrome.exe' OR Name='brave.exe'" -ErrorAction Stop)
+}
+function ChromeCentralAberto {
+    try { return [bool](@(Processos | Where-Object { $_.CommandLine -like '*--user-data-dir=*CentralHubiiChrome*' -and $_.Name -notmatch '^(pwsh|powershell)' }).Count) } catch { return $false }
+}
+function Cups([string[]]$a) { $o = @(& env LC_ALL=C LANG=C @a 2>&1); return @($o | ForEach-Object { [string]$_ }) }
+function ImpLista {
+    # lista de impressoras: Name, Default, Offline
+    if ($SO_LINUX) {
+        $pad = ''
+        try { $d = (Cups @('lpstat', '-d')) -join ' '; if ($d -match 'destination:\s*(\S+)') { $pad = $Matches[1] } } catch { }
+        $l = @()
+        try { foreach ($ln in (Cups @('lpstat', '-p'))) { if ($ln -match '^printer\s+(\S+)\s+(.*)$') { $l += [pscustomobject]@{ Name = $Matches[1]; Default = ($Matches[1] -eq $pad); Offline = [bool]($Matches[2] -match 'disabled') } } } } catch { }
+        return $l
+    }
+    return @(Get-CimInstance Win32_Printer -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; Default = [bool]$_.Default; Offline = [bool]($_.WorkOffline -or $_.PrinterStatus -eq 7) } })
+}
+# Impressoras escolhidas (Ajuda e backup > Impressoras). No Windows os .bat continuam mandando (MP-4200 TH e Argox).
+function ImpCfg {
+    $c = [ordered]@{ desc = ''; etq = ''; opcEtq = '-o fit-to-page' }
+    try { if (Test-Path $impArq) { $j = [System.IO.File]::ReadAllText($impArq, $utf8) | ConvertFrom-Json; foreach ($k in @('desc', 'etq', 'opcEtq')) { if ($null -ne $j.$k) { $c[$k] = [string]$j.$k } } } } catch { }
+    if (-not $SO_LINUX) { if (-not $c.desc) { $c.desc = 'MP-4200 TH' }; if (-not $c.etq) { $c.etq = 'Argox OS-214 plus series PPLA' }; return $c }
+    if (-not $c.desc -or -not $c.etq) {
+        # primeira vez no Linux: tenta adivinhar (termica de nota = MP-4200/Bematech/Elgin i9/Epson TM; etiqueta = Argox/Zebra/Elgin L42/TSC...)
+        $nomes = @(); try { $nomes = @(ImpLista | ForEach-Object { $_.Name }) } catch { }
+        if (-not $c.desc) { $c.desc = [string]($nomes | Where-Object { $_ -match '(?i)mp.?4200|bematech|i9|tm.?t20|tm.?t88|termic|nfc|cupom' } | Select-Object -First 1) }
+        if (-not $c.etq) { $c.etq = [string]($nomes | Where-Object { $_ -match '(?i)argox|zebra|l42|tsc|etiq|label|gk420|zd2|zd4|os.?2' } | Select-Object -First 1) }
+    }
+    return $c
+}
+function ImpSalvar($d) {
+    $c = ImpCfg
+    foreach ($k in @('desc', 'etq', 'opcEtq')) { if ($null -ne $d.$k) { $c[$k] = ([string]$d.$k).Trim() } }
+    if ($c.opcEtq -and $c.opcEtq -notmatch '^(\s*-o\s+[A-Za-z0-9._=-]+)*\s*$') { return @{ ok = $false; msg = 'Opções de impressão inválidas. Use só itens como: -o fit-to-page -o media=Custom.100x150mm' } }
+    [System.IO.File]::WriteAllText($impArq, ($c | ConvertTo-Json -Compress), $utf8)
+    $cache.t = [datetime]::MinValue
+    return @{ ok = $true; msg = 'Impressoras salvas: descritivo = ' + $(if ($c.desc) { $c.desc } else { '(nenhuma)' }) + '; etiqueta = ' + $(if ($c.etq) { $c.etq } else { '(nenhuma)' }) + '.' }
+}
+function ImpTeste([string]$qual) {
+    if (-not $SO_LINUX) { return @{ ok = $false; msg = 'O teste de impressão daqui é só para o Linux.' } }
+    $c = ImpCfg; $nome = if ($qual -eq 'etq') { $c.etq } else { $c.desc }
+    if (-not $nome) { return @{ ok = $false; msg = 'Escolha a impressora primeiro.' } }
+    $arq = Join-Path $impDir ('teste-' + [DateTime]::Now.Ticks + '.txt')
+    [System.IO.File]::WriteAllText($arq, "Central Hubii - teste de impressao`n$nome`n" + (Get-Date).ToString('dd/MM/yyyy HH:mm') + "`n`n", $utf8)
+    $o = Cups @('lp', '-d', $nome, '-t', 'Central Hubii teste', $arq)
+    if ($LASTEXITCODE -ne 0) { return @{ ok = $false; msg = "A impressora $nome recusou o teste: " + ($o -join ' ') } }
+    return @{ ok = $true; msg = "Teste enviado para $nome." }
+}
+function ImprimirPdf([string]$tipo, [string]$pedido, [string]$b64) {
+    # impressao direta (Linux): a extensao manda o PDF da etiqueta e o painel imprime com o CUPS, sem janela e sem teclas
+    if (-not $SO_LINUX) { return @{ ok = $false; msg = 'Impressão direta só no Linux.' } }
+    if ($pedido -notmatch '^\d{5,9}$') { return @{ ok = $false; msg = 'Número de pedido inválido.' } }
+    $c = ImpCfg; $nome = if ($tipo -eq 'etq') { $c.etq } else { $c.desc }
+    if (-not $nome) { return @{ ok = $false; msg = 'Nenhuma impressora de ' + $(if ($tipo -eq 'etq') { 'etiqueta' } else { 'descritivo' }) + ' escolhida. Escolha em Ajuda e backup > Impressoras.' } }
+    $bytes = $null; try { $bytes = [Convert]::FromBase64String($b64) } catch { }
+    if (-not $bytes -or $bytes.Length -lt 100 -or [System.Text.Encoding]::ASCII.GetString($bytes, 0, 5) -ne '%PDF-') { return @{ ok = $false; msg = 'O arquivo recebido não é um PDF.' } }
+    try { Get-ChildItem $impDir -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Force -ErrorAction SilentlyContinue } catch { }
+    $arq = Join-Path $impDir ("$tipo-$pedido-" + [DateTime]::Now.Ticks + '.pdf')
+    [System.IO.File]::WriteAllBytes($arq, $bytes)
+    $a = @('lp', '-d', $nome, '-t', "Central $tipo $pedido")
+    if ($tipo -eq 'etq' -and $c.opcEtq) { $a += @($c.opcEtq.Trim() -split '\s+' | Where-Object { $_ }) }
+    $o = Cups ($a + @($arq))
+    if ($LASTEXITCODE -ne 0) { return @{ ok = $false; msg = "A impressora $nome recusou: " + ($o -join ' ') } }
+    $job = ''; if (($o -join ' ') -match 'request id is (\S+)') { $job = $Matches[1] }
+    return @{ ok = $true; msg = "Enviado para $nome" + $(if ($job) { " ($job)" } else { '' }) + '.' }
+}
 function RotinaRodando {
     foreach ($k in @($fontes.Keys)) { $f = $fontes[$k]; if (((Get-Date) - $f.t).TotalSeconds -lt 30 -and $f.json -match '"rodando":true') { return $true } }
-    try { if (@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*ajudante-etiquetas*' }).Count) { return $true } } catch { }
+    if (AjudanteLigado) { return $true }
     return $false
 }
 function GuardarVersaoAtual {
@@ -116,6 +219,7 @@ function GuardarVersaoAtual {
 }
 function CopiarPacote($origem) {
     Get-ChildItem $origem -Force | ForEach-Object { Copy-Item $_.FullName -Destination $dir -Recurse -Force }
+    if ($SO_LINUX) { Get-ChildItem $dir -Filter '*.sh' -File -ErrorAction SilentlyContinue | ForEach-Object { try { & chmod +x $_.FullName } catch { } } }
 }
 function PedirRecarregar {
     # o painel reinicia logo depois: deixa anotado para o painel novo mandar as extensoes se recarregarem
@@ -263,7 +367,7 @@ function NuvemEnviar {
         while ($i -lt $ord.Count -and $lotes -lt 5) {
             $j = [Math]::Min($i + 99, $ord.Count - 1)
             while ($j + 1 -lt $ord.Count -and $ord[$j + 1].u -eq $ord[$j].u) { $j++ }   # nao corta no meio de registros com o mesmo horario
-            $cab = (@{ acao = 'historico'; chave = [string]$cfg.chave; loja = [string]$cfg.loja; pc = [string]$env:COMPUTERNAME } | ConvertTo-Json -Compress)
+            $cab = (@{ acao = 'historico'; chave = [string]$cfg.chave; loja = [string]$cfg.loja; pc = [string]$NOME_PC } | ConvertTo-Json -Compress)
             $corpo = $cab.Substring(0, $cab.Length - 1) + ',"registros":[' + ((@($ord[$i..$j]) | ForEach-Object { $_.l }) -join ',') + ']}'
             $r = NuvemHttp 'Post' ([string]$cfg.url) $corpo
             if (-not $r.ok) { throw ([string]$r.erro) }
@@ -285,7 +389,7 @@ function NuvemEnviar {
         while ($ie -lt $oe.Count -and $lotes -lt 5) {
             $je = [Math]::Min($ie + 199, $oe.Count - 1)
             while ($je + 1 -lt $oe.Count -and $oe[$je + 1].t -eq $oe[$je].t) { $je++ }
-            $cab = (@{ acao = 'eventos'; chave = [string]$cfg.chave; loja = [string]$cfg.loja; pc = [string]$env:COMPUTERNAME } | ConvertTo-Json -Compress)
+            $cab = (@{ acao = 'eventos'; chave = [string]$cfg.chave; loja = [string]$cfg.loja; pc = [string]$NOME_PC } | ConvertTo-Json -Compress)
             $corpo = $cab.Substring(0, $cab.Length - 1) + $(if ($baseJson.StartsWith('{')) { ',"base":' + $baseJson } else { '' }) + ',"eventos":[' + ((@($oe[$ie..$je]) | ForEach-Object { $_.l }) -join ',') + ']}'
             $r = NuvemHttp 'Post' ([string]$cfg.url) $corpo
             if (-not $r.ok) { throw ([string]$r.erro) }
@@ -303,7 +407,7 @@ function NuvemEnviar {
         }
         $orec = @($lrec | Sort-Object t); $ir = 0
         while ($ir -lt $orec.Count -and $lotes -lt 5) {
-            $cab = (@{ acao = 'recusas'; chave = [string]$cfg.chave; loja = [string]$cfg.loja; pc = [string]$env:COMPUTERNAME } | ConvertTo-Json -Compress)
+            $cab = (@{ acao = 'recusas'; chave = [string]$cfg.chave; loja = [string]$cfg.loja; pc = [string]$NOME_PC } | ConvertTo-Json -Compress)
             $r = NuvemHttp 'Post' ([string]$cfg.url) ($cab.Substring(0, $cab.Length - 1) + ',"snap":' + $orec[$ir].l + '}')
             if (-not $r.ok) { throw ([string]$r.erro) }
             $ultRec = [int64]$orec[$ir].t; NuvemEstadoGravar $ultU $ultEv $ultRec
@@ -432,27 +536,29 @@ if (Test-Path $pr) {
 $cache = @{ t = [datetime]::MinValue; imp = $null; proc = $null }
 
 function VersaoPasta {
-    try { return ((Get-Content -Raw -Encoding UTF8 (Join-Path $dir 'extensao-central-hubii\manifest.json')) | ConvertFrom-Json).version } catch { return '' }
+    try { return ((Get-Content -Raw -Encoding UTF8 (Join-Path $dir 'extensao-central-hubii/manifest.json')) | ConvertFrom-Json).version } catch { return '' }
 }
 
 function LerComputador {
     if (((Get-Date) - $cache.t).TotalSeconds -lt 6 -and $cache.imp) { return }
-    $imp = [ordered]@{ mp = 'desconhecido'; argox = 'desconhecido'; padrao = '' }
+    $cfg = ImpCfg
+    $imp = [ordered]@{ mp = 'desconhecido'; argox = 'desconhecido'; padrao = ''; descNome = $cfg.desc; etqNome = $cfg.etq; lista = @() }
     try {
-        $l = @(Get-CimInstance Win32_Printer -ErrorAction Stop)
+        $l = @(ImpLista)
+        $imp.lista = @($l | ForEach-Object { $_.Name })
         $d = $l | Where-Object { $_.Default } | Select-Object -First 1
         if ($d) { $imp.padrao = [string]$d.Name }
-        $mp = $l | Where-Object { $_.Name -eq 'MP-4200 TH' } | Select-Object -First 1
-        $imp.mp = if (-not $mp) { 'ausente' } elseif ($mp.WorkOffline -or $mp.PrinterStatus -eq 7) { 'offline' } else { 'ok' }
-        $ax = $l | Where-Object { $_.Name -like 'Argox*' } | Select-Object -First 1
-        $imp.argox = if (-not $ax) { 'ausente' } elseif ($ax.WorkOffline -or $ax.PrinterStatus -eq 7) { 'offline' } else { 'ok' }
+        $mp = $l | Where-Object { $_.Name -eq $cfg.desc } | Select-Object -First 1
+        $imp.mp = if (-not $cfg.desc -or -not $mp) { 'ausente' } elseif ($mp.Offline) { 'offline' } else { 'ok' }
+        $ax = if ($SO_LINUX) { $l | Where-Object { $_.Name -eq $cfg.etq } | Select-Object -First 1 } else { $l | Where-Object { $_.Name -like 'Argox*' } | Select-Object -First 1 }
+        $imp.argox = if (-not $ax) { 'ausente' } elseif ($ax.Offline) { 'offline' } else { 'ok' }
     } catch { }
     $proc = [ordered]@{ ajudante = $false; chromeCentral = $false; chrome = $false }
     try {
-        $ps = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='chrome.exe' OR Name='brave.exe'" -ErrorAction Stop)
-        $proc.ajudante = [bool]($ps | Where-Object { $_.Name -notin @('chrome.exe', 'brave.exe') -and $_.CommandLine -like '*ajudante-etiquetas*' })
-        $proc.chromeCentral = [bool]($ps | Where-Object { $_.Name -in @('chrome.exe', 'brave.exe') -and $_.CommandLine -like '*CentralHubiiChrome*' })
-        $proc.chrome = [bool]($ps | Where-Object { $_.Name -in @('chrome.exe', 'brave.exe') })
+        $ps = @(Processos)
+        $proc.ajudante = (-not $SO_LINUX) -and [bool]($ps | Where-Object { $_.Name -match '^(pwsh|powershell)' -and $_.CommandLine -like '*ajudante-etiquetas*' })
+        $proc.chromeCentral = [bool]($ps | Where-Object { $_.Name -notmatch '^(pwsh|powershell)' -and $_.CommandLine -like '*--user-data-dir=*CentralHubiiChrome*' })
+        $proc.chrome = [bool]($ps | Where-Object { $_.Name -match '^(chrome|brave|chromium)' })
     } catch {
         try { $proc.chrome = [bool](Get-Process -Name chrome, brave -ErrorAction SilentlyContinue) } catch { }
     }
@@ -480,12 +586,12 @@ function Rodar($arquivo) {
 }
 # Coletar, Verificar e Baixa abrem no Chrome da Central (o mesmo das impressoes), que ja roda no "modo segundo plano".
 # Assim o Chrome do pessoal nunca e fechado nem precisa ser reaberto.
-$raizCentral = Join-Path $env:LOCALAPPDATA 'CentralHubiiChrome'
+$raizCentral = if ($SO_LINUX) { Join-Path $dadosBase 'CentralHubiiChrome' } else { Join-Path $env:LOCALAPPDATA 'CentralHubiiChrome' }
 function ChromeCentral([string[]]$urls, [string]$oque, [bool]$aba) {
     if (-not (Test-Path $chrome)) { return @{ ok = $false; msg = 'Navegador nao encontrado (nem Chrome nem Brave).' } }
-    if (-not (Test-Path (Join-Path $raizCentral 'Default\Preferences'))) { return @{ ok = $false; msg = 'O Chrome da Central ainda nao foi preparado neste computador. Clique uma vez em Imprimir descritivos (ele mostra o passo a passo da primeira vez) e depois tente de novo.' } }
+    if (-not (Test-Path (Join-Path (Join-Path $raizCentral 'Default') 'Preferences'))) { if ($SO_LINUX) { return (PrimeiraVezLinux) }; return @{ ok = $false; msg = 'O Chrome da Central ainda nao foi preparado neste computador. Clique uma vez em Imprimir descritivos (ele mostra o passo a passo da primeira vez) e depois tente de novo.' } }
     $aberto = $false
-    try { $aberto = [bool](@(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*CentralHubiiChrome*' }).Count) } catch { }
+    $aberto = ChromeCentralAberto
     # as mesmas opcoes do Descritivos.bat (so valem quando o Chrome da Central e aberto agora; se ja estava aberto, ele ja tem)
     $args0 = @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', '--kiosk-printing', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble')
     if ($aberto -and $aba) {
@@ -493,6 +599,7 @@ function ChromeCentral([string[]]$urls, [string]$oque, [bool]$aba) {
         foreach ($u in $urls) { Start-Process -FilePath $chrome -ArgumentList @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', $u) }
         return @{ ok = $true; msg = "Abrindo $oque numa aba nova do Chrome da Central. Enquanto a rotina roda, fique nessa aba (a rotina pausa se a aba ficar escondida)." }
     }
+    if ($SO_LINUX -and -not $aberto) { PrepararPerfilCentral }
     $n = 0
     foreach ($u in $urls) {
         if ($n -gt 0) { Start-Sleep -Seconds $(if ($aberto) { 1 } else { 3 }) }
@@ -510,6 +617,12 @@ function ImpressoraDoBat([string]$bat) {
     if ($bat -like 'Etiquetas*') { return 'Argox OS-214 plus series PPLA' } else { return 'MP-4200 TH' }
 }
 function MudarPadrao([string]$nome) {
+    if ($SO_LINUX) {
+        try { [void](Cups @('lpoptions', '-d', $nome)) } catch { }
+        $cache.t = [datetime]::MinValue
+        $d = ''; try { $d = [string](@(ImpLista | Where-Object { $_.Default })[0].Name) } catch { }
+        return $d
+    }
     try { & reg.exe add 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Windows' /v LegacyDefaultPrinterMode /t REG_DWORD /d 1 /f | Out-Null } catch { }
     $a = @('printui.dll,PrintUIEntry', '/y', '/n', "`"$nome`"")
     try { Start-Process -FilePath 'rundll32.exe' -ArgumentList $a -Wait -WindowStyle Hidden -ErrorAction Stop } catch { try { Start-Process -FilePath 'rundll32.exe' -ArgumentList $a -Wait } catch { } }
@@ -523,7 +636,8 @@ function MudarPadrao([string]$nome) {
     return $p
 }
 function AjudanteLigado {
-    try { return [bool](@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*ajudante-etiquetas*' }).Count) } catch { return $false }
+    if ($SO_LINUX) { return $false }  # no Linux nao ha ajudante: a etiqueta vai direto para o CUPS
+    try { return [bool](@(Processos | Where-Object { $_.Name -match '^(pwsh|powershell)' -and $_.CommandLine -like '*ajudante-etiquetas*' }).Count) } catch { return $false }
 }
 function FonteCentral {
     # a extensao do Chrome da Central se identifica com "souCentral":true (marca gravada quando o Hubii abre com ?central=)
@@ -531,11 +645,73 @@ function FonteCentral {
     foreach ($k in @($fontes.Keys)) { $f = $fontes[$k]; if (((Get-Date) - $f.t).TotalSeconds -lt 45 -and $f.json -match '"souCentral":true' -and $f.t -gt $tm) { $melhor = $k; $tm = $f.t } }
     return $melhor
 }
+# ---------- Linux: abrir/fechar o Chrome da Central e imprimir (2.28.0)
+# Descritivos: o Chrome da Central imprime direto (--kiosk-printing) na impressora padrao do CUPS, que a Central deixa
+# sempre como a de descritivo. Etiquetas: nao passam pelo Chrome; a extensao manda o PDF e o painel imprime com lp.
+# Por isso no Linux nao tem ajudante nem troca de impressora entre descritivos e etiquetas.
+$flagsCentral = @('--profile-directory=Default', '--kiosk-printing', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', '--password-store=basic')
+function PrimeiraVezLinux {
+    if (-not (Test-Path $chrome)) { return @{ ok = $false; msg = 'Não encontrei o Google Chrome (nem Chromium/Brave) neste Linux. Instale o Chrome e tente de novo.' } }
+    $ext = Join-Path $dir 'extensao-central-hubii'
+    Start-Process -FilePath $chrome -ArgumentList @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--new-window', 'https://hub.hubii.co/', 'chrome://extensions')
+    return @{ ok = $true; msg = 'Primeira vez do Chrome da Central: siga os passos na janela.'; aviso = "Primeira vez do Chrome da Central neste computador. Abri um Chrome separado, só da Central. Faça nele, uma vez só:`n`n1. Na aba do Hubii, entre com o usuário e a senha.`n2. Na aba Extensões, ligue o Modo do desenvolvedor (canto de cima, à direita), clique em Carregar sem compactação e escolha a pasta:`n$ext`n3. Feche esse Chrome.`n4. Clique de novo em Imprimir descritivos." }
+}
+function FecharChromeCentral {
+    $ps = @(Processos | Where-Object { $_.CommandLine -like '*--user-data-dir=*CentralHubiiChrome*' -and $_.Name -notmatch '^(pwsh|powershell)' })
+    if (-not $ps.Count) { return $true }
+    if ($SO_LINUX) {
+        $pais = @($ps | Where-Object { $_.CommandLine -notmatch '--type=' }); if (-not $pais.Count) { $pais = $ps }
+        foreach ($p in $pais) { try { & kill -TERM $p.ProcessId 2>$null } catch { } }
+        for ($i = 0; $i -lt 16; $i++) { Start-Sleep -Milliseconds 500; if (-not (ChromeCentralAberto)) { return $true } }
+        foreach ($p in @(Processos | Where-Object { $_.CommandLine -like '*--user-data-dir=*CentralHubiiChrome*' -and $_.Name -notmatch '^(pwsh|powershell)' })) { try { & kill -KILL $p.ProcessId 2>$null } catch { } }
+        Start-Sleep -Seconds 1
+        return (-not (ChromeCentralAberto))
+    }
+    return $false
+}
+function PrepararPerfilCentral {
+    # com o Chrome da Central fechado: esquece a ultima impressora lembrada e libera os pop-ups do Hubii
+    foreach ($sc in @(@('limpar-impressora-chrome.ps1', @{ Perfil = 'Default'; Raiz = $raizCentral }), @('liberar-popups-central.ps1', @{ Raiz = $raizCentral }))) {
+        $f = Join-Path $dir $sc[0]; $pr = $sc[1]
+        if (Test-Path $f) { try { & $f @pr | Out-Null } catch { } }
+    }
+}
+function AbrirChromeCentralLinux([string]$url) {
+    PrepararPerfilCentral
+    Start-Process -FilePath $chrome -ArgumentList (@("--user-data-dir=`"$raizCentral`"") + $flagsCentral + @('--restore-last-session', '--new-window', $url))
+}
+function ImprimirLinux([string]$modo, $dados) {
+    if (-not (Test-Path $chrome)) { return @{ ok = $false; msg = 'Não encontrei o Google Chrome (nem Chromium/Brave) neste Linux.' } }
+    if (-not (Test-Path (Join-Path (Join-Path $raizCentral 'Default') 'Preferences'))) { return (PrimeiraVezLinux) }
+    foreach ($k in @($fontes.Keys)) { $f = $fontes[$k]; if (((Get-Date) - $f.t).TotalSeconds -lt 30 -and $f.json -match '"rodando":true') { return @{ ok = $false; msg = 'Já tem uma rotina rodando no Hubii. Espere terminar (ou clique em Parar) e tente de novo.' } } }
+    $cfg = ImpCfg; $nomes = @(); try { $nomes = @(ImpLista | ForEach-Object { $_.Name }) } catch { }
+    if (-not $cfg.desc -or $nomes -notcontains $cfg.desc) { return @{ ok = $false; msg = 'Escolha a impressora de descritivo em Ajuda e backup > Impressoras (impressoras que o Linux conhece: ' + $(if ($nomes.Count) { $nomes -join ', ' } else { 'nenhuma' }) + ').' } }
+    if ($modo -eq 'etiquetas' -and (-not $cfg.etq -or $nomes -notcontains $cfg.etq)) { return @{ ok = $false; msg = 'Escolha a impressora de etiqueta em Ajuda e backup > Impressoras. No Linux a etiqueta vai direto para ela (sem ajudante).' } }
+    # a padrao do CUPS fica SEMPRE na de descritivo (o Chrome imprime nela); a etiqueta nao usa a padrao
+    $p = MudarPadrao $cfg.desc
+    if ($p -ne $cfg.desc) { return @{ ok = $false; msg = "Não consegui deixar $($cfg.desc) como impressora padrão (agora: $p). Nada foi aberto." } }
+    $url = "https://hub.hubii.co/pedidos?central=$modo"
+    $txt = if ($modo -eq 'etiquetas') { "Etiquetas vão direto para $($cfg.etq)." } else { "$($cfg.desc) como padrão." }
+    $aberto = ChromeCentralAberto
+    if ($aberto -and $dados -and $dados.reiniciar) {
+        if (-not (FecharChromeCentral)) { return @{ ok = $false; msg = 'Não consegui fechar o Chrome da Central. Feche-o à mão e tente de novo.' } }
+        $aberto = $false
+    }
+    if (-not $aberto) { AbrirChromeCentralLinux $url; return @{ ok = $true; msg = "$txt Abrindo o Hubii no Chrome da Central." } }
+    $fc = FonteCentral
+    if ($fc) {
+        [void]$ordens.Add(@{ id = [guid]::NewGuid().ToString('N'); acao = 'iniciar'; modo = $modo; para = $fc; t = Get-Date; seg = 40; entregues = @{} })
+        return @{ ok = $true; msg = "$txt Usando a aba do Hubii que já está aberta no Chrome da Central; começa em alguns segundos." }
+    }
+    Start-Process -FilePath $chrome -ArgumentList @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', $url)
+    return @{ ok = $true; msg = "$txt Abrindo o Hubii numa aba do Chrome da Central. Das próximas vezes ele reaproveita a aba." }
+}
 function ImprimirDireto([string]$modo, $dados) {
+    if ($SO_LINUX) { return (ImprimirLinux $modo $dados) }
     $bat = if ($modo -eq 'etiquetas') { 'Etiquetas.bat' } else { 'Descritivos.bat' }
     if ($dados -and $dados.reiniciar) { return (Rodar $bat) }
     $aberto = $false
-    try { $aberto = [bool](@(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='brave.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*CentralHubiiChrome*' }).Count) } catch { }
+    $aberto = ChromeCentralAberto
     if (-not $aberto -or -not (Test-Path $chrome)) { return (Rodar $bat) }
     foreach ($k in @($fontes.Keys)) { $f = $fontes[$k]; if (((Get-Date) - $f.t).TotalSeconds -lt 30 -and $f.json -match '"rodando":true') { return @{ ok = $false; msg = 'Já tem uma rotina rodando no Hubii. Espere terminar (ou clique em Parar) e tente de novo.' } } }
     $ajud = AjudanteLigado
@@ -565,20 +741,23 @@ function ImprimirDireto([string]$modo, $dados) {
 
 function Acao($a, [bool]$confirmado, $dados) {
     switch ($a) {
+        'impressoras'   { return (ImpSalvar $dados) }
+        'impteste'      { return (ImpTeste ([string]$dados.qual)) }
         'descritivos' { return (ImprimirDireto 'descritivos' $dados) }
         'etiquetas'   { return (ImprimirDireto 'etiquetas' $dados) }
-        'reimprimir'  { return (Rodar 'Reimprimir-Descritivos.bat') }
-        'voltarmp'    { $cache.t = [datetime]::MinValue; return (Rodar 'Voltar-MP.bat') }
-        'centralantiga' { return (Rodar 'Central-antiga.bat') }
+        'reimprimir'  { if ($SO_LINUX) { return (ImprimirLinux 'reimprimir' $dados) }; return (Rodar 'Reimprimir-Descritivos.bat') }
+        'voltarmp'    { $cache.t = [datetime]::MinValue; if ($SO_LINUX) { $c = ImpCfg; if (-not $c.desc) { return @{ ok = $false; msg = 'Escolha a impressora de descritivo em Ajuda e backup > Impressoras.' } }; $p = MudarPadrao $c.desc; return @{ ok = ($p -eq $c.desc); msg = $(if ($p -eq $c.desc) { "$p é a impressora padrão." } else { "Não consegui trocar (padrão agora: $p)." }) } }; return (Rodar 'Voltar-MP.bat') }
+        'centralantiga' { if ($SO_LINUX) { return @{ ok = $false; msg = 'A Central antiga só existe no Windows.' } }; return (Rodar 'Central-antiga.bat') }
         'verificar'   { return (ChromeCentral @('https://hub.hubii.co/pedidos', 'https://onehub.onepet.com.br/onehub') 'o Hubii e o OneHub (uma janela cada)') }
         'coletar'     { return (ChromeCentral @($urlPendencias + '&central=coletar') 'as Pendencias do OnePet' $true) }
         'baixa'       { return (ChromeCentral @($urlPendencias) 'as Pendencias do OnePet (Baixa Hubii)') }
-        'extensoes'   { if (Test-Path $chrome) { Start-Process -FilePath $chrome -ArgumentList @("--profile-directory=`"$perfil`"", '--new-window', 'chrome://extensions') }; return @{ ok = $true; msg = 'Abrindo as extensoes do Chrome...' } }
+        'extensoes'   { if ($SO_LINUX) { if (Test-Path $chrome) { Start-Process -FilePath $chrome -ArgumentList @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', '--new-window', 'chrome://extensions') }; return @{ ok = $true; msg = 'Abrindo as extensões do Chrome da Central...' } }; if (Test-Path $chrome) { Start-Process -FilePath $chrome -ArgumentList @("--profile-directory=`"$perfil`"", '--new-window', 'chrome://extensions') }; return @{ ok = $true; msg = 'Abrindo as extensoes do Chrome...' } }
         'abrirpedido' {
             $id = [string]$dados.id
             if (-not ($id -match '^\d{5,9}$')) { return @{ ok = $false; msg = 'Numero de pedido invalido.' } }
             if (-not (Test-Path $chrome)) { return @{ ok = $false; msg = 'Chrome nao encontrado.' } }
-            Start-Process -FilePath $chrome -ArgumentList @("--profile-directory=`"$perfil`"", "https://hub.hubii.co/pedidos?search=$id")
+            if ($SO_LINUX) { Start-Process -FilePath $chrome -ArgumentList @("--user-data-dir=`"$raizCentral`"", '--profile-directory=Default', "https://hub.hubii.co/pedidos?search=$id") }
+            else { Start-Process -FilePath $chrome -ArgumentList @("--profile-directory=`"$perfil`"", "https://hub.hubii.co/pedidos?search=$id") }
             return @{ ok = $true; msg = "Abrindo o pedido $id no Hubii (Chrome)..." }
         }
         'voltarversao' { return (VoltarVersao $confirmado) }
@@ -613,7 +792,7 @@ while ($ligado -and $srv.IsListening) {
                 Responder $ctx 200 $txt 'text/plain'
             }
             elseif ($rota -eq '/ext/planilha.js') {
-                $js = [System.IO.File]::ReadAllText((Join-Path $dir 'extensao-central-hubii\planilha.js'), $utf8)
+                $js = [System.IO.File]::ReadAllText((Join-Path $dir 'extensao-central-hubii/planilha.js'), $utf8)
                 Responder $ctx 200 $js 'application/javascript'
             }
             elseif ($rota -eq '/api/pend') {
@@ -662,6 +841,10 @@ while ($ligado -and $srv.IsListening) {
                 $pn = Join-Path $dir 'novidades.json'
                 if (Test-Path $pn) { Responder $ctx 200 ([System.IO.File]::ReadAllText($pn, $utf8)) 'application/json' } else { Responder $ctx 200 '{"versoes":[],"anteriores":[]}' 'application/json' }
             }
+            elseif ($rota -eq '/api/impressoras') {
+                $c = ImpCfg; $l = @(); try { $l = @(ImpLista | ForEach-Object { @{ nome = $_.Name; padrao = $_.Default; offline = $_.Offline } }) } catch { }
+                Responder $ctx 200 (Json @{ sistema = $(if ($SO_LINUX) { 'linux' } else { 'windows' }); desc = $c.desc; etq = $c.etq; opcEtq = $c.opcEtq; lista = @($l) }) 'application/json'
+            }
             elseif ($rota -eq '/api/ping') { Responder $ctx 200 '{"app":"central-hubii"}' 'application/json' }
             elseif ($rota -eq '/api/estado') {
                 LerComputador
@@ -672,13 +855,13 @@ while ($ligado -and $srv.IsListening) {
                     if ($idade -gt 3600) { $fontes.Remove($k); continue }
                     $lista += ('{"idade":' + $idade + ',"d":' + $f.json + '}')
                 }
-                $o = [ordered]@{ app = 'central-hubii'; hora = $agora.ToString('HH:mm:ss'); data = $agora.ToString('dd/MM/yyyy'); pc = $env:COMPUTERNAME; versaoPasta = (VersaoPasta); impressoras = $cache.imp; processos = $cache.proc; nuvem = (NuvemResumo) }
+                $o = [ordered]@{ app = 'central-hubii'; sistema = $(if ($SO_LINUX) { 'linux' } else { 'windows' }); hora = $agora.ToString('HH:mm:ss'); data = $agora.ToString('dd/MM/yyyy'); pc = $NOME_PC; versaoPasta = (VersaoPasta); impressoras = $cache.imp; processos = $cache.proc; nuvem = (NuvemResumo) }
                 $j = Json $o
                 $j = $j.Substring(0, $j.Length - 1) + ',"fontes":[' + ($lista -join ',') + ']}'
                 Responder $ctx 200 $j 'application/json'
             }
             elseif ($rota -match '^/logos/([a-z0-9\-]+\.png)$') {
-                $p = Join-Path $dir ('logos\' + $Matches[1])
+                $p = Join-Path $dir ('logos/' + $Matches[1])
                 if (Test-Path $p) {
                     $b = [System.IO.File]::ReadAllBytes($p)
                     $ctx.Response.ContentType = 'image/png'; $ctx.Response.ContentLength64 = $b.Length
@@ -764,7 +947,11 @@ while ($ligado -and $srv.IsListening) {
                 if ($o.para -and $o.para -ne $id) { continue }
                 if (-not $o.entregues.ContainsKey($id)) { $o.entregues[$id] = $true; $entregar += @{ id = $o.id; acao = $o.acao; modo = $o.modo } }
             }
-            Responder $ctx 200 (Json @{ ok = $true; histOk = $histOk; pendOk = $pendOk; evOk = $evOk; ordens = @($entregar) }) 'application/json'
+            $ic = ImpCfg
+            Responder $ctx 200 (Json @{ ok = $true; histOk = $histOk; pendOk = $pendOk; evOk = $evOk; ordens = @($entregar); sistema = $(if ($SO_LINUX) { 'linux' } else { 'windows' }); imps = @{ desc = $ic.desc; etq = $ic.etq } }) 'application/json'
+        }
+        elseif ($rota -eq '/api/imprimir') {
+            Responder $ctx 200 (Json (ImprimirPdf ([string]$dados.tipo) ([string]$dados.pedido) ([string]$dados.pdf))) 'application/json'
         }
         elseif ($rota -eq '/api/restaurar-ok') {
             $rid = [string]$dados.id

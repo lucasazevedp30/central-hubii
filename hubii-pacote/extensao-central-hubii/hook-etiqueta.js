@@ -49,6 +49,13 @@
     try {
       if (obj instanceof Blob && obj.size > 500 && obj.size < 8e6 && (!obj.type || /pdf|octet/i.test(obj.type))) {
         obj.arrayBuffer().then(extrair).then(r => { if (r && r.brs.length) window.postMessage({ central: 'etiqueta', brs: r.brs, peds: r.peds }, location.origin); }).catch(() => {});
+        // Linux (2.28.0): durante "Imprimir etiquetas" a Central pede o próprio PDF, que vai direto para a impressora (CUPS)
+        if (document.documentElement && document.documentElement.dataset.centralEtqPdf === '1') {
+          obj.arrayBuffer().then(async buf => {
+            const r = await extrair(buf).catch(() => null); if (!r) return; // não é PDF
+            window.postMessage({ central: 'etiqueta-pdf', pdf: btoa(latin1(new Uint8Array(buf))), peds: r.peds, brs: r.brs }, location.origin);
+          }).catch(() => {});
+        }
       }
     } catch (e) {}
     return url;

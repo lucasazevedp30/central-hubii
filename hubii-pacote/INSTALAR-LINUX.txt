@@ -1,0 +1,24 @@
+CENTRAL HUBII NO LINUX - COMO INSTALAR (uma vez so)
+
+O que precisa ter no computador:
+- Google Chrome instalado.
+- As impressoras instaladas no Linux (CUPS): a termica de nota (descritivo) e, se tiver, a de etiqueta.
+- Internet (na primeira vez ele baixa um PowerShell portatil, ~70 MB). Nao precisa de senha de administrador.
+
+Passo a passo:
+1. Extraia o zip da Central (hubii-central-x.x.x.zip). Vai aparecer a pasta hubii-pacote.
+2. Abra a pasta hubii-pacote, clique com o botao direito num espaco vazio e escolha "Abrir no Terminal".
+3. No Terminal, digite:   bash instalar-linux.sh   e aperte Enter.
+   Ele copia a Central para a pasta CentralHubii (na sua pasta pessoal), cria o atalho "Central Hubii"
+   e mostra o Linux, o Chrome e as impressoras que encontrou. Tire um print disso e me mande.
+4. O painel abre sozinho no fim. Va em "Ajuda e backup" > "Impressoras", escolha a de descritivo e a de
+   etiqueta, clique em Salvar e use "Testar descritivo" / "Testar etiqueta".
+5. Clique em "Imprimir descritivos". Na primeira vez abre um Chrome so da Central: entre no Hubii e
+   carregue a extensao (Modo do desenvolvedor > Carregar sem compactacao > pasta
+   CentralHubii/extensao-central-hubii). Feche esse Chrome e clique de novo em Imprimir descritivos.
+
+Diferencas para o Windows:
+- Nao tem ajudante de etiquetas: cada etiqueta vai direto para a impressora de etiqueta (sem janela, sem Ctrl+P).
+- A impressora padrao do Linux fica sempre na de descritivo; nao precisa "voltar a MP".
+- Atualizar: igual ao Windows, pelo painel (Ajuda e backup > Buscar atualizacao).
+- Nunca "Remova" a extensao do Chrome (apaga os dados); recarregue sempre da pasta CentralHubii.
