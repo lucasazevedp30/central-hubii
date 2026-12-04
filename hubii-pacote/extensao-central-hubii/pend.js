@@ -697,7 +697,7 @@ tbody.appendChild(h('tr', {}, ...c.map((t, i) => h('td', { textContent: t == nul
 });
 }
 painel = h('div', { id: 'hubii-pend', style: 'position:fixed;top:12px;right:12px;width:660px;max-width:96vw;max-height:94vh;overflow:auto;z-index:2147483646;background:#fff;color:#1b1740;font:14px/1.45 Segoe UI,system-ui,Arial,sans-serif;padding:14px 16px;border-radius:14px;box-shadow:0 8px 28px rgba(45,37,77,.35);border:1px solid #ddd8f2' },
-h('div', { style: 'font-weight:700;margin-bottom:6px;font-size:14px;color:#1b1740', textContent: 'Verificar pendências no Hubii (só leitura: não dá baixa em nada)' }),
+h('div', { style: 'font-weight:700;margin-bottom:6px;font-size:14px;color:#1b1740', textContent: 'Verificação de pendências no Hubii' }),
 entrada,
 lab(chkValor, 'Conferir o valor de cada pedido em "Visualizar dados para emissão" (recomendado; mais lento)'),
 lab(chkEntregue, 'Pedidos Entregues também autorizados para baixa (em trânsito e extraviado já contam)'),
