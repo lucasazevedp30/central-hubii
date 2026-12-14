@@ -165,5 +165,10 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   (Linux daqui com CUPS e Chrome de mentira, pwsh portátil baixado pelo instalador, Playwright no painel e no hook);
   1º teste real: PC Linux da Central de Vendas (MP-4200_HS). Se o descritivo não imprimir pelo Chrome no Linux (na Central
   de Vendas o diálogo do Chrome travou), plano B: gerar o PDF do descritivo e mandar pelo mesmo `/api/imprimir` (tipo desc).
+- Lista com pedidos repetidos (2.28.1, `content.js` `lerApi`): em 14/12 o Hubii mostrava 402 e só 318 pedidos diferentes eram lidos
+  (todos em Esperando NFe). Agora `lerApi` conta linhas, repetidos, outro status, outro tipo e número fora do padrão; aceita
+  quando o servidor entregou todas as `total` linhas e a única diferença são pedidos repetidos (`total` devolvido = pedidos
+  diferentes, `linhasServidor`/`repetidos` à parte). Se não bater, a mensagem diz o motivo. Causa dos 84 repetidos NÃO
+  confirmada (suspeita: mesmo pedido em mais de uma linha); testado só em simulação de sintaxe. Confirmar na loja.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.

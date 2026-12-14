@@ -303,18 +303,26 @@ async function lerApi(statusRotulo) {
   for (const [ordem, por] of [['next_sla', 500], ['order_id', 100], ['accepted_at', 100], ['next_sla', 100]]) {
     try {
       const ids = []; const mapa = {}; const info = {}; let total = null, paginas = 1;
+      // contagem de tudo que o servidor devolveu, para explicar qualquer diferença (repetidos, outro status, número fora do padrão)
+      const c = { linhas: 0, repetidos: 0, outroStatus: 0, outroTipo: 0, foraPadrao: 0, exemplos: [] };
       for (let pag = 1; pag <= paginas && pag <= 60; pag++) {
         const j = await pedir(ordem, pag, por);
         if (!j || !Array.isArray(j.data)) throw new Error('resposta sem lista');
         total = Number(j.total); paginas = Number(j.total_pages) || 1;
         j.data.forEach(o => {
+          c.linhas++;
           const id = String(o.order_id || '');
-          if (/^\d{5,9}$/.test(id)) { mapa[id] = String(o.delivery_status_str || ''); info[id] = { sla: o.next_sla, late: o.is_late }; }
-          if (/^\d{5,9}$/.test(id) && (!alvo || nt(o.delivery_status_str) === alvo) && (!o.expedition_type || o.expedition_type === 'drop_off') && !ids.includes(id)) ids.push(id);
+          if (!/^\d{5,9}$/.test(id)) { c.foraPadrao++; if (c.exemplos.length < 3) c.exemplos.push(id.slice(0, 14)); return; }
+          mapa[id] = String(o.delivery_status_str || ''); info[id] = { sla: o.next_sla, late: o.is_late };
+          if (alvo && nt(o.delivery_status_str) !== alvo) { c.outroStatus++; return; }
+          if (o.expedition_type && o.expedition_type !== 'drop_off') { c.outroTipo++; return; }
+          if (ids.includes(id)) { c.repetidos++; return; }
+          ids.push(id);
         });
       }
-      if (Number.isFinite(total) && ids.length === total) return { ok: true, ids, total, ordem, mapa, info };
-      ultimo = 'li ' + ids.length + ' de ' + total + ' (ordem ' + ordem + ')';
+      // aceita quando o servidor entregou todas as linhas do total e as únicas diferenças são pedidos que aparecem mais de uma vez
+      if (Number.isFinite(total) && c.linhas === total && !c.foraPadrao && !c.outroStatus && !c.outroTipo && ids.length) return { ok: true, ids, total: ids.length, linhasServidor: total, repetidos: c.repetidos, ordem, mapa, info };
+      ultimo = 'li ' + c.linhas + ' linhas de ' + total + ': ' + ids.length + ' pedidos diferentes, ' + c.repetidos + ' repetidos, ' + c.outroStatus + ' de outro status, ' + c.outroTipo + ' de outro tipo, ' + c.foraPadrao + ' com número fora do padrão' + (c.exemplos.length ? ' (ex.: ' + c.exemplos.join(', ') + ')' : '') + ' (ordem ' + ordem + ')';
     } catch (e) {
       ultimo = e.message + ' (ordem ' + ordem + ')';
       // sem nenhuma resposta (ex.: página aberta antes de atualizar a extensão): não adianta tentar as outras ordens
@@ -329,13 +337,13 @@ let achadosNaBusca = [];   // pedidos da memória achados só pela busca (o Hubi
 async function lerPedidosDoStatus() {
   const r = await lerApi(MODO.marcar === 'esperando expedicao' ? 'Esperando Expedição' : 'Esperando NFe do Hub');
   usouApi = r;
-  if (r.ok) { log('Lista lida direto do Hubii: ' + r.ids.length + ' pedido(s).'); return { ids: r.ids, total: r.total }; }
+  if (r.ok) { log('Lista lida direto do Hubii: ' + r.ids.length + ' pedido(s)' + (r.repetidos ? ' (o servidor tem ' + r.linhasServidor + ' linhas; ' + r.repetidos + ' são o mesmo pedido repetido)' : '') + '.'); return { ids: r.ids, total: r.total }; }
   log('Não deu para ler a lista direto do Hubii (' + r.motivo + '); lendo a tela página por página.');
   const ids = await varrerPaginas();
   return { ids, total: totalNaTela() };
 }
 // acha a linha do pedido na lista; se o Hubii esconder o pedido das páginas, procura pelo número na busca
-const fonteLista = () => usouApi && usouApi.ok ? 'Lista lida direto do servidor do Hubii (todos os ' + usouApi.total + ' pedidos, sem depender das páginas da tela).' : 'Lista lida da tela, página por página' + (usouApi ? ' (o servidor do Hubii não respondeu: ' + usouApi.motivo + ')' : '') + '.';
+const fonteLista = () => usouApi && usouApi.ok ? 'Lista lida direto do servidor do Hubii (todos os ' + usouApi.total + ' pedidos' + (usouApi.repetidos ? '; o Hubii mostra ' + usouApi.linhasServidor + ' linhas porque ' + usouApi.repetidos + ' pedidos aparecem repetidos' : '') + ', sem depender das páginas da tela).' : 'Lista lida da tela, página por página' + (usouApi ? ' (o servidor do Hubii não respondeu: ' + usouApi.motivo + ')' : '') + '.';
 // Sem a lista do servidor: procura um a um, pela busca do Hubii, os pedidos conhecidos (memória) que não apareceram
 // nas páginas da tela; os achados no status certo entram em ids.
 async function completarPelaBusca(ids, conhecidos) {
