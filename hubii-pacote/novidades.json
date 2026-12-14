@@ -1,6 +1,14 @@
 {
  "versoes": [
   {
+   "v": "2.28.1",
+   "data": "14/12/2026",
+   "itens": [
+    "Conferência dos descritivos: quando o Hubii mostra mais linhas do que pedidos diferentes (ex.: 402 linhas e 318 pedidos porque alguns aparecem repetidos), a Central agora aceita a lista e avisa quantos estavam repetidos.",
+    "Se ainda assim não bater, a mensagem explica o motivo: quantas linhas, repetidas, de outro status ou com número fora do padrão."
+   ]
+  },
+  {
    "v": "2.28.0",
    "data": "04/12/2026",
    "itens": [
