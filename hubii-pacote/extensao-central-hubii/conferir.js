@@ -105,7 +105,7 @@ const abrir = () => {
     const lin = e('div', 'display:flex;gap:8px;flex-wrap:wrap'); lin.append(b1, b2);
     const ta = e('textarea', 'width:100%;box-sizing:border-box;height:90px;margin-top:12px;border:1px solid #b9b2dc;border-radius:8px;padding:8px;font:13px Consolas,monospace;color:#1b1740');
     ta.placeholder = 'Ou cole aqui os números dos pedidos (um por linha ou separados por espaço)';
-    const b3 = btn('Usar a lista colada', () => comecar((ta.value.match(/\d{5,9}/g) || []), 'lista colada'));
+    const b3 = btn('Usar a lista colada', () => comecar((ta.value.match(/\b\d{5,9}\b/g) || []), 'lista colada'));
     b3.style.marginTop = '8px';
     c.append(lin, ta, b3, msg);
     const brs = D() ? Object.keys(D().brs()).length : 0;
