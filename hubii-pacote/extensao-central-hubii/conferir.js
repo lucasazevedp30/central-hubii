@@ -104,8 +104,46 @@ const abrir = () => {
     if (!hoje.length) { b2.disabled = true; b2.style.opacity = '.5'; b2.style.cursor = 'default'; }
     const lin = e('div', 'display:flex;gap:8px;flex-wrap:wrap'); lin.append(b1, b2);
     const ta = e('textarea', 'width:100%;box-sizing:border-box;height:90px;margin-top:12px;border:1px solid #b9b2dc;border-radius:8px;padding:8px;font:13px Consolas,monospace;color:#1b1740');
-    ta.placeholder = 'Ou cole aqui os números dos pedidos (um por linha ou separados por espaço)';
-    const b3 = btn('Usar a lista colada', () => comecar((ta.value.match(/\d{5,9}/g) || []), 'lista colada'));
+    ta.placeholder = 'Cole a tabela do Hubii com Ctrl+V ou digite só os números dos pedidos separados por espaço ou linha';
+    const numero = /^\d{5,9}$/;
+    const listaManual = () => ta.value.trim().split(/[\s,;]+/).filter(Boolean);
+    const atualizar = () => {
+      const ids = listaManual();
+      msg.textContent = ids.every(id => numero.test(id))
+        ? (ids.length ? 'Pedidos diferentes na lista: ' + new Set(ids).size + '. Confira antes de começar.' : '')
+        : 'Não consegui identificar os pedidos. Copie a tabela do Hubii com os links e use Ctrl+V ou informe só os números dos pedidos.';
+    };
+    ta.addEventListener('input', atualizar);
+    ta.addEventListener('paste', ev => {
+      const html = ev.clipboardData && ev.clipboardData.getData('text/html');
+      if (!html) return;
+      // O conteúdo copiado fica isolado, sem inserir elementos da página na Central.
+      const modelo = document.createElement('template');
+      modelo.innerHTML = html;
+      const links = modelo.content.querySelectorAll('a[href]');
+      if (!links.length) return;
+      ev.preventDefault();
+      const ids = new Set();
+      for (const link of links) {
+        let url;
+        try { url = new URL(link.getAttribute('href'), 'https://hub.hubii.co/'); } catch { continue; }
+        const id = link.textContent.trim();
+        if (url.origin === 'https://hub.hubii.co' && /^\/pedidos\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/?$/i.test(url.pathname) && numero.test(id)) ids.add(id);
+      }
+      if (!ids.size) {
+        msg.textContent = 'Nenhum link de pedido do Hubii encontrado. A lista não foi alterada.';
+        return;
+      }
+      const antes = ta.value.slice(0, ta.selectionStart);
+      const depois = ta.value.slice(ta.selectionEnd);
+      ta.setRangeText((/\S$/.test(antes) ? '\n' : '') + [...ids].join('\n') + (/^\S/.test(depois) ? '\n' : ''), ta.selectionStart, ta.selectionEnd, 'end');
+      atualizar();
+    });
+    const b3 = btn('Usar a lista colada', () => {
+      const ids = listaManual();
+      if (!ids.every(id => numero.test(id))) { atualizar(); return; }
+      comecar(ids, 'lista colada');
+    });
     b3.style.marginTop = '8px';
     c.append(lin, ta, b3, msg);
     const brs = D() ? Object.keys(D().brs()).length : 0;
