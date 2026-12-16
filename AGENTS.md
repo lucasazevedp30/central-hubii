@@ -177,5 +177,10 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   quando o servidor entregou todas as `total` linhas e a única diferença são pedidos repetidos (`total` devolvido = pedidos
   diferentes, `linhasServidor`/`repetidos` à parte). Se não bater, a mensagem diz o motivo. Causa dos 84 repetidos NÃO
   confirmada (suspeita: mesmo pedido em mais de uma linha); testado só em simulação de sintaxe. Confirmar na loja.
+- Ajuste em desenvolvimento após 2.28.1 (sem publicação): na leitura automática, exigir pedidos distintos até
+  atingir o total, repetir com outras ordenações sem misturar tentativas e recorrer à tela em caso de falha.
+  Com total conhecido, a busca de pedidos da memória pode recuperar mais de 80 faltantes. Conferência automática
+  exige total confirmado. Na colagem da tabela, usar apenas os links de pedido do Hubii. Teste local de paginação
+  em `node tests/paginacao.cjs`. Validar na loja.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.

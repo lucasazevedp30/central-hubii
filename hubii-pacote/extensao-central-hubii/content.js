@@ -298,17 +298,21 @@ const pedirLista = params => new Promise((ok, falha) => {
 });
 async function lerApi(statusRotulo) {
   // statusRotulo vazio = todos os status da aba Despacho
-  const pedir = (ordem, pag, por) => pedirLista({ expedition_type: 'drop_off', delivery_status_str: statusRotulo ? JSON.stringify([statusRotulo]) : null, order_by: ordem, order_direction: 'asc', page: pag, per_page: por });
-  const alvo = statusRotulo ? nt(statusRotulo) : null; let ultimo = '';
-  for (const [ordem, por] of [['next_sla', 500], ['order_id', 100], ['accepted_at', 100], ['next_sla', 100]]) {
+  const pedir = (ordem, pag, por, direcao) => pedirLista({ expedition_type: 'drop_off', delivery_status_str: statusRotulo ? JSON.stringify([statusRotulo]) : null, order_by: ordem, order_direction: direcao, page: pag, per_page: por });
+  const alvo = statusRotulo ? nt(statusRotulo) : null; let ultimo = '', totalInformado = null;
+  for (const [ordem, por, direcao = 'asc'] of [['next_sla', 500], ['order_id', 100], ['order_id', 100, 'desc'], ['accepted_at', 100], ['next_sla', 100]]) {
     try {
       const ids = []; const mapa = {}; const info = {}; let total = null, paginas = 1;
       // contagem de tudo que o servidor devolveu, para explicar qualquer diferença (repetidos, outro status, número fora do padrão)
       const c = { linhas: 0, repetidos: 0, outroStatus: 0, outroTipo: 0, foraPadrao: 0, exemplos: [] };
       for (let pag = 1; pag <= paginas && pag <= 60; pag++) {
-        const j = await pedir(ordem, pag, por);
+        const j = await pedir(ordem, pag, por, direcao);
         if (!j || !Array.isArray(j.data)) throw new Error('resposta sem lista');
-        total = Number(j.total); paginas = Number(j.total_pages) || 1;
+        const n = Number(j.total), paginasAgora = Number(j.total_pages ?? 1);
+        if (j.total == null || !Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(paginasAgora) || paginasAgora < 1 || paginasAgora > 60) throw new Error('paginação inválida ou acima de 60 páginas');
+        totalInformado = n;
+        if (pag > 1 && (n !== total || paginasAgora !== paginas)) throw new Error('a lista mudou durante a leitura');
+        total = n; paginas = paginasAgora;
         j.data.forEach(o => {
           c.linhas++;
           const id = String(o.order_id || '');
@@ -320,8 +324,9 @@ async function lerApi(statusRotulo) {
           ids.push(id);
         });
       }
-      // aceita quando o servidor entregou todas as linhas do total e as únicas diferenças são pedidos que aparecem mais de uma vez
-      if (Number.isFinite(total) && c.linhas === total && !c.foraPadrao && !c.outroStatus && !c.outroTipo && ids.length) return { ok: true, ids, total: ids.length, linhasServidor: total, repetidos: c.repetidos, ordem, mapa, info };
+      // Páginas com prazos iguais podem se sobrepor. Recomeçar com outra
+      // ordenação sem misturar leituras feitas em momentos diferentes.
+      if (ids.length && ids.length === total && c.linhas === total) return { ok: true, ids, total, ordem, mapa, info };
       ultimo = 'li ' + c.linhas + ' linhas de ' + total + ': ' + ids.length + ' pedidos diferentes, ' + c.repetidos + ' repetidos, ' + c.outroStatus + ' de outro status, ' + c.outroTipo + ' de outro tipo, ' + c.foraPadrao + ' com número fora do padrão' + (c.exemplos.length ? ' (ex.: ' + c.exemplos.join(', ') + ')' : '') + ' (ordem ' + ordem + ')';
     } catch (e) {
       ultimo = e.message + ' (ordem ' + ordem + ')';
@@ -329,29 +334,37 @@ async function lerApi(statusRotulo) {
       if (/^sem resposta/.test(e.message)) break;
     }
   }
-  return { ok: false, motivo: ultimo };
+  return { ok: false, totalInformado, motivo: ultimo };
 }
 let usouApi = null;
 let achadosNaBusca = [];   // pedidos da memória achados só pela busca (o Hubii escondia das páginas)   // resultado da última leitura (para o aviso na conferência)
 // lista de pedidos: primeiro pelo servidor; se não der, lê a tela página por página
 async function lerPedidosDoStatus() {
   const r = await lerApi(MODO.marcar === 'esperando expedicao' ? 'Esperando Expedição' : 'Esperando NFe do Hub');
-  usouApi = r;
-  if (r.ok) { log('Lista lida direto do Hubii: ' + r.ids.length + ' pedido(s)' + (r.repetidos ? ' (o servidor tem ' + r.linhasServidor + ' linhas; ' + r.repetidos + ' são o mesmo pedido repetido)' : '') + '.'); return { ids: r.ids, total: r.total }; }
-  log('Não deu para ler a lista direto do Hubii (' + r.motivo + '); lendo a tela página por página.');
+  const esperado = totalNaTela();
+  if (r.ok && esperado !== null && esperado !== r.total) {
+    usouApi = { ok: false, motivo: 'o servidor informou ' + r.total + ' pedidos e a tela mostra ' + esperado };
+  } else usouApi = r;
+  if (usouApi.ok) {
+    log('Lista lida direto do Hubii: ' + r.ids.length + ' pedidos diferentes.');
+    return { ids: r.ids, total: r.total };
+  }
+  log('Não consegui confirmar a lista pelo servidor (' + usouApi.motivo + '). Lendo a tela página por página.');
   const ids = await varrerPaginas();
-  return { ids, total: totalNaTela() };
+  return { ids, total: totalNaTela() ?? esperado ?? r.totalInformado ?? null };
 }
 // acha a linha do pedido na lista; se o Hubii esconder o pedido das páginas, procura pelo número na busca
-const fonteLista = () => usouApi && usouApi.ok ? 'Lista lida direto do servidor do Hubii (todos os ' + usouApi.total + ' pedidos' + (usouApi.repetidos ? '; o Hubii mostra ' + usouApi.linhasServidor + ' linhas porque ' + usouApi.repetidos + ' pedidos aparecem repetidos' : '') + ', sem depender das páginas da tela).' : 'Lista lida da tela, página por página' + (usouApi ? ' (o servidor do Hubii não respondeu: ' + usouApi.motivo + ')' : '') + '.';
+const fonteLista = () => usouApi && usouApi.ok
+  ? 'Lista lida direto do servidor do Hubii (' + usouApi.total + ' pedidos diferentes).'
+  : 'Lista lida página por página na tela.' + (usouApi ? ' Motivo: ' + usouApi.motivo : '');
 // Sem a lista do servidor: procura um a um, pela busca do Hubii, os pedidos conhecidos (memória) que não apareceram
 // nas páginas da tela; os achados no status certo entram em ids.
-async function completarPelaBusca(ids, conhecidos) {
+async function completarPelaBusca(ids, conhecidos, total) {
   achadosNaBusca = [];
-  if (usouApi && usouApi.ok) return;
+  if ((usouApi && usouApi.ok) || (total != null && ids.length >= total)) return;
   const sumidos = conhecidos.filter((id, i, a) => !ids.includes(id) && a.indexOf(id) === i);
-  if (!sumidos.length || sumidos.length > 80 || !await esperar(campoBuscaH, 5)) return;
-  for (let i = 0; i < sumidos.length; i++) {
+  if (!sumidos.length || (total == null && sumidos.length > 80) || !await esperar(campoBuscaH, 5)) return;
+  for (let i = 0; i < sumidos.length && (total == null || ids.length < total); i++) {
     const id = sumidos[i]; log('Procurando pela busca os que não apareceram nas páginas: ' + (i + 1) + ' de ' + sumidos.length + ' (#' + id + ')...');
     setBuscaH(campoBuscaH(), id); await sleep(1800);
     if (await esperar(() => lerLista().find(x => x.id === id), 6)) { ids.push(id); achadosNaBusca.push(id); }
@@ -481,13 +494,13 @@ function janelaLista(cfg) {
     const semTela = !!cfg.semConferenciaTela;
     const inputQtd = h('input', null, null, { type: 'number', min: 1, value: 1 });
     const chkCiente = h('input', null, null, { type: 'checkbox' });
-    const lblCiente = h('label', null, null); lblCiente.style.cssText = 'font-size:12.5px;color:#8a1111;display:none'; lblCiente.append(chkCiente, document.createTextNode(' A tela e a lista diferem; seguir mesmo assim'));
+    const lblCiente = h('label', null, null); lblCiente.style.cssText = 'font-size:12.5px;color:#8a1111;display:none'; lblCiente.append(chkCiente, document.createTextNode(' Não foi possível confirmar a lista completa. Seguir mesmo assim'));
     const bOk = h('button', 'ch-b', 'Confirmar'); const bCan = h('button', 'ch-s', 'Cancelar'); const bRel = h('button', 'ch-s', 'Ler de novo');
     const lQtd = h('label', null, 'Quantos agora: '); lQtd.style.fontSize = '13px'; lQtd.appendChild(inputQtd);
     rod.append(lQtd, lblCiente, bRel, bCan, bOk);
     if (semTela) bRel.style.display = 'none';
     const selecionados = () => estado.itens.filter(i => i.marcado && !i.desabilitado);
-    const diverge = () => estado.total !== null && estado.total !== estado.tela;
+    const diverge = () => !semTela && estado.total !== estado.tela;
     const atualizarBotao = () => {
       const n = selecionados().length;
       const q = Math.max(1, Math.min(parseInt(inputQtd.value, 10) || 0, n));
@@ -500,7 +513,7 @@ function janelaLista(cfg) {
       const ok = !diverge();
       if (!semTela) {
         const av = h('div', 'ch-aviso ' + (ok ? 'ch-ok' : 'ch-erro'),
-          (ok ? '✔ Bate com a tela: ' : '✖ NÃO bate com a tela: ') + 'a tela diz ' + (estado.total === null ? '(não consegui ler)' : estado.total) + ' pedido(s) e eu li ' + estado.tela + ' na aba Despacho, filtro "' + cfg.rotulo + '".');
+          (ok ? '✔ Bate com a tela: ' : '✖ Lista não confirmada: ') + 'a tela diz ' + (estado.total === null ? '(não consegui ler)' : estado.total) + ' pedido(s) e eu li ' + estado.tela + ' na aba Despacho, filtro "' + cfg.rotulo + '".');
         corpo.appendChild(av);
       }
       lblCiente.style.display = ok || semTela ? 'none' : 'inline';
@@ -536,7 +549,7 @@ function janelaLista(cfg) {
     };
     inputQtd.oninput = atualizarBotao; chkCiente.onchange = atualizarBotao;
     bCan.onclick = () => { limparRaiz(); resolve(null); };
-    bRel.onclick = async () => { bRel.disabled = true; bRel.textContent = 'Lendo...'; const novo = await cfg.reler(); if (novo) { estado.tela = novo.tela; estado.total = novo.totalTela; estado.itens = novo.itens; chkCiente.checked = false; } bRel.disabled = false; bRel.textContent = 'Ler de novo'; desenhar(); };
+    bRel.onclick = async () => { bRel.disabled = true; bRel.textContent = 'Lendo...'; const novo = await cfg.reler(); if (novo) { estado.tela = novo.tela; estado.total = novo.totalTela; estado.itens = novo.itens; if (cfg.infos) cfg.infos[0] = fonteLista(); chkCiente.checked = false; } bRel.disabled = false; bRel.textContent = 'Ler de novo'; desenhar(); };
     bOk.onclick = () => {
       const sel = selecionados(); const q = Math.max(1, Math.min(parseInt(inputQtd.value, 10) || 0, sel.length));
       if (!confirm(cfg.verbo(q) + '?\n\n' + (cfg.aviso || ''))) return;
@@ -645,7 +658,7 @@ async function levantarEtiquetas(reimprimir) {
   const total = lp.total;
   const fila = filaLer(); const filaIds = fila.map(x => x.id); const hs = histSet();
   // sem a lista do servidor: os pedidos da memória que não apareceram nas páginas são procurados um a um pela busca
-  await completarPelaBusca(tela, filaIds.filter(id => !hs.has(id)));
+  await completarPelaBusca(tela, filaIds.filter(id => !hs.has(id)), total);
   const noFila = filaIds.filter(id => tela.includes(id));
   const fora = tela.filter(id => !filaIds.includes(id));
   const horaDe = id => { const x = fila.find(f => f.id === id); return x && x.t ? hora(x.t) : '?'; };
@@ -1040,7 +1053,10 @@ window.__centralConfDados = {
       const lp = await lerPedidosDoStatus(); const ids = lp.ids;
       // conhecidos: memória dos descritivos + etiquetas impressas nos últimos 3 dias
       const lim = Date.now() - 3 * 864e5;
-      await completarPelaBusca(ids, filaLer().map(x => x.id).concat(histLer().filter(x => !x.t || x.t >= lim).map(x => x.id)));
+      await completarPelaBusca(ids, filaLer().map(x => x.id).concat(histLer().filter(x => !x.t || x.t >= lim).map(x => x.id)), lp.total);
+      if (lp.total !== ids.length) throw new Error('Encontrei ' + ids.length + ' pedidos diferentes' +
+        (lp.total === null ? ', mas não consegui confirmar o total' : ' de ' + lp.total) +
+        '. Tente ler a aba Despacho novamente ou cole a lista completa.');
       return { ids, total: lp.total, fonte: fonteLista(), achados: achadosNaBusca.length };
     } finally { ocupado = false; }
   }
