@@ -1,6 +1,15 @@
 {
  "versoes": [
   {
+   "v": "2.28.2",
+   "data": "16/12/2026",
+   "itens": [
+    "Ao colar a tabela do Hubii na conferência, a Central usa os links dos pedidos e mostra quantos pedidos diferentes encontrou.",
+    "Descritivos, etiquetas e conferência tentam outras ordenações quando há pedidos repetidos entre páginas e separam os pedidos por status mesmo quando o filtro não aparece na primeira página.",
+    "A conferência automática avisa e para se não conseguir confirmar a lista completa."
+   ]
+  },
+  {
    "v": "2.28.1",
    "data": "14/12/2026",
    "itens": [
