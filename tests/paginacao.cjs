@@ -4,7 +4,7 @@ const src = require('node:fs').readFileSync(__dirname + '/../hubii-pacote/extens
 const ids = Array.from({length:402}, (_,i) => String(1000000+i));
 let falha, busca, chamadas, status;
 const ctx = {
-  nt: s => s, log() {}, totalNaTela: () => 402,
+  linhasBrutas: () => [{}], listaOk: () => true, ignoradasStatus: [], nt: s => s, log() {}, totalNaTela: () => 402,
   varrerPaginas: async () => ids.slice(0,318),
   campoBuscaH: () => true, setBuscaH: (_, id) => { busca = id; },
   limparBusca() {}, esperar: f => f(), sleep() {}, lerLista: () => [{id:busca}],

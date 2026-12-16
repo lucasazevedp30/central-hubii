@@ -202,24 +202,25 @@ const marcado = leaf => {
   const a = cb.getAttribute('aria-checked') || cb.getAttribute('data-state');
   return a === 'true' || a === 'checked';
 };
-const prepararTela = async () => {
+const prepararTela = async (aceitaMista = false) => {
   const ab = abaDespacho();
+  const podeLerDespacho = () => aceitaMista && ab && abaAtiva(ab) && linhasBrutas().length > 0;
   if (ab && !abaAtiva(ab)) { ab.click(); await sleep(2500); }
   if (listaOk()) return true;
   const fb = botaoFiltros();
-  if (!fb) return false;
+  if (!fb) return podeLerDespacho();
   fb.click(); await sleep(900);
   const painel = await esperar(() => todasFolhas().find(e => nt(txt(e)).includes('configure os filtros')), 6);
   const raiz = painel ? (() => { let r = painel; while (r.parentElement && !nt(txt(r)).includes('status do pedido')) r = r.parentElement; return r; })() : document.body;
   const opc = nome => todasFolhas().find(e => raiz.contains(e) && nt(txt(e)) === nome);
   const alvo = opc(MODO.marcar);
-  if (!alvo) { fb.click(); return false; }
+  if (!alvo) { fb.click(); await sleep(900); return podeLerDespacho(); }
   if (marcado(alvo) !== true) { clicavelPai(alvo).click(); await sleep(1500); }
   const outro = opc(MODO.desmarcar);
   if (outro && marcado(outro) === true) { clicavelPai(outro).click(); await sleep(1500); }
   fb.click(); await sleep(1800);
   await esperar(listaOk, 8);
-  return listaOk();
+  return listaOk() || podeLerDespacho();
 };
 const primeiroDaLista = () => (lerLista()[0] || {}).id;
 const primeiroBruto = () => (linhasBrutas()[0] || {}).id;
@@ -340,18 +341,37 @@ let usouApi = null;
 let achadosNaBusca = [];   // pedidos da memória achados só pela busca (o Hubii escondia das páginas)   // resultado da última leitura (para o aviso na conferência)
 // lista de pedidos: primeiro pelo servidor; se não der, lê a tela página por página
 async function lerPedidosDoStatus() {
-  const r = await lerApi(MODO.marcar === 'esperando expedicao' ? 'Esperando Expedição' : 'Esperando NFe do Hub');
+  const rotulo = MODO.marcar === 'esperando expedicao' ? 'Esperando Expedição' : 'Esperando NFe do Hub';
+  const r = await lerApi(rotulo);
   const esperado = totalNaTela();
-  if (r.ok && esperado !== null && esperado !== r.total) {
-    usouApi = { ok: false, motivo: 'o servidor informou ' + r.total + ' pedidos e a tela mostra ' + esperado };
-  } else usouApi = r;
+  ignoradasStatus = [];
+  usouApi = r;
+  // A página visível pode conter só um status, mesmo sem filtro. Se os
+  // totais diferirem, conferir o conjunto inteiro antes de separar o status.
+  if ((r.ok && esperado !== null && esperado !== r.total) || (!r.ok && !listaOk())) {
+    const geral = await lerApi(null);
+    if (geral.ok && (esperado === null || geral.total >= esperado) &&
+        geral.ids.every(id => nt(geral.mapa[id]))) {
+      const ids = geral.ids.filter(id => nt(geral.mapa[id]) === nt(rotulo));
+      if (!r.ok || (ids.length === r.total && ids.every(id => r.ids.includes(id)))) {
+        usouApi = { ...geral, ids, total: ids.length };
+      } else usouApi = { ok: false, motivo: 'as duas consultas ao Hubii divergiram' };
+    } else if (r.ok) usouApi = { ok: false, motivo: 'não consegui confirmar o total por status' };
+  }
   if (usouApi.ok) {
-    log('Lista lida direto do Hubii: ' + r.ids.length + ' pedidos diferentes.');
-    return { ids: r.ids, total: r.total };
+    log('Lista lida direto do Hubii: ' + usouApi.ids.length + ' pedidos diferentes em ' + rotulo + '.');
+    return { ids: usouApi.ids, total: usouApi.total };
   }
   log('Não consegui confirmar a lista pelo servidor (' + usouApi.motivo + '). Lendo a tela página por página.');
   const ids = await varrerPaginas();
-  return { ids, total: totalNaTela() ?? esperado ?? r.totalInformado ?? null };
+  const totalTela = totalNaTela() ?? esperado;
+  // Só descontar outros status se a varredura cobriu a tabela inteira.
+  if (r.ok) return { ids, total: null }; // consultas divergentes: exigir revisão
+  if (ignoradasStatus.length) {
+    const completa = ids.length + ignoradasStatus.length === totalTela && !ids.some(id => ignoradasStatus.includes(id));
+    return { ids, total: completa ? ids.length : null };
+  }
+  return { ids, total: totalTela ?? r.totalInformado ?? null };
 }
 // acha a linha do pedido na lista; se o Hubii esconder o pedido das páginas, procura pelo número na busca
 const fonteLista = () => usouApi && usouApi.ok
@@ -513,7 +533,7 @@ function janelaLista(cfg) {
       const ok = !diverge();
       if (!semTela) {
         const av = h('div', 'ch-aviso ' + (ok ? 'ch-ok' : 'ch-erro'),
-          (ok ? '✔ Bate com a tela: ' : '✖ Lista não confirmada: ') + 'a tela diz ' + (estado.total === null ? '(não consegui ler)' : estado.total) + ' pedido(s) e eu li ' + estado.tela + ' na aba Despacho, filtro "' + cfg.rotulo + '".');
+          (ok ? '✔ Total confirmado: ' : '✖ Lista não confirmada: ') + 'total do filtro ' + (estado.total === null ? '(não consegui ler)' : estado.total) + ' pedido(s) e eu li ' + estado.tela + ' na aba Despacho, filtro "' + cfg.rotulo + '".');
         corpo.appendChild(av);
       }
       lblCiente.style.display = ok || semTela ? 'none' : 'inline';
@@ -574,8 +594,8 @@ async function rodarDescritivos() {
   MODO = MODOS.descritivos;
   const cx = caixaProgresso('Descritivos: preparando a tela'); log('Preparando a tela: aba Despacho, filtro "Esperando NFe do Hub"...');
   if (estaNoDetalhe()) { botao('voltar').click(); await esperar(() => !estaNoDetalhe(), 15); }
-  if (!await prepararTela()) { fimCaixa('Não consegui deixar a tela em DESPACHO com o filtro "Esperando NFe do Hub". Aplique à mão (Despacho > Filtros) e clique de novo em Descritivos. Nada foi faturado.'); return; }
-  await esperar(() => lerLista().length > 0, 20); await sleep(800);
+  if (!await prepararTela(true)) { fimCaixa('Não consegui deixar a tela em DESPACHO com o filtro "Esperando NFe do Hub". Aplique à mão (Despacho > Filtros) e clique de novo em Descritivos. Nada foi faturado.'); return; }
+  await esperar(() => linhasBrutas().length > 0, 20); await sleep(800);
   log('Lendo todas as páginas da lista...');
   let dados = await levantarDescritivos();
   if (!dados.itens.length) { fimCaixa('Não li nenhum pedido em "Esperando NFe do Hub". Nada a fazer.'); return; }
@@ -676,8 +696,8 @@ async function rodarEtiquetas() {
   MODO = MODOS.etiquetas;
   caixaProgresso('Etiquetas: preparando a tela'); log('Preparando a tela: aba Despacho, filtro "Esperando Expedição"...');
   if (estaNoDetalhe()) { botao('voltar').click(); await esperar(() => !estaNoDetalhe(), 15); }
-  if (!await prepararTela()) { fimCaixa('Não consegui deixar a tela em DESPACHO com o filtro "Esperando Expedição". Aplique à mão (Despacho > Filtros) e clique de novo em Etiquetas. Nada foi impresso.'); return; }
-  await esperar(() => lerLista().length > 0, 20); await sleep(800);
+  if (!await prepararTela(true)) { fimCaixa('Não consegui deixar a tela em DESPACHO com o filtro "Esperando Expedição". Aplique à mão (Despacho > Filtros) e clique de novo em Etiquetas. Nada foi impresso.'); return; }
+  await esperar(() => linhasBrutas().length > 0, 20); await sleep(800);
   log('Lendo todas as páginas da lista...');
   const dados = await levantarEtiquetas();
   if (!dados.itens.length) { fimCaixa('Não li nenhum pedido em "Esperando Expedição". Nada a fazer.'); return; }
@@ -1048,8 +1068,8 @@ window.__centralConfDados = {
     try {
       MODO = MODOS.etiquetas;
       if (estaNoDetalhe()) { botao('voltar').click(); await esperar(() => !estaNoDetalhe(), 15); }
-      if (!await prepararTela()) throw new Error('Não consegui deixar a tela em Despacho com o filtro "Esperando Expedição". Aplique à mão (Despacho > Filtros) e tente de novo.');
-      await esperar(() => lerLista().length > 0, 20); await sleep(800);
+      if (!await prepararTela(true)) throw new Error('Não consegui deixar a tela em Despacho com o filtro "Esperando Expedição". Aplique à mão (Despacho > Filtros) e tente de novo.');
+      await esperar(() => linhasBrutas().length > 0, 20); await sleep(800);
       const lp = await lerPedidosDoStatus(); const ids = lp.ids;
       // conhecidos: memória dos descritivos + etiquetas impressas nos últimos 3 dias
       const lim = Date.now() - 3 * 864e5;
@@ -1148,8 +1168,8 @@ async function continuarRodada(r, refazerMeio) {
     else { const hh = histLer(); if (!hh.some(x => x.id === m)) { hh.push({ id: m, dia: HOJE(), t: Date.now(), hora: new Date().toLocaleTimeString('pt-BR') }); gravar(K_HIST, hh); } regPed(m, { etq: Date.now() }); r.feitos.push(m); }
     r.meio = null; rodadaGravar(r);
   }
-  if (!await prepararTela()) { fimCaixa('Não consegui deixar a tela em Despacho com o filtro certo. Aplique à mão (Despacho > Filtros) e recarregue a página: a rodada continua guardada.'); return; }
-  await esperar(() => lerLista().length > 0, 20); await sleep(800);
+  if (!await prepararTela(true)) { fimCaixa('Não consegui deixar a tela em Despacho com o filtro certo. Aplique à mão (Despacho > Filtros) e recarregue a página: a rodada continua guardada.'); return; }
+  await esperar(() => linhasBrutas().length > 0, 20); await sleep(800);
   if (!lista.length) { rodadaFim(); fimCaixa('Pronto: não faltava mais nada desta rodada.'); return; }
   if (desc) await executarDescritivos(lista, { rodada: r }); else await executarEtiquetas(lista, { rodada: r });
 }

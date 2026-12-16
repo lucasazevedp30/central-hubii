@@ -175,5 +175,9 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   Com total conhecido, a busca de pedidos da memória pode recuperar mais de 80 faltantes. Conferência automática
   exige total confirmado. Na colagem da tabela, usar apenas os links de pedido do Hubii. Teste local de paginação
   em `node tests/paginacao.cjs`. Validar na loja.
+- Despacho com status misturados (teste `node tests/status.cjs`): a primeira página não determina o filtro.
+  Descritivos usam Esperando NFe do Hub. Etiquetas e leitura automática para conferência usam Esperando Expedição.
+  Excluir os intermediários (Aguardando Adensamento, Aguardando Etiqueta da Transportadora e Etiqueta Hub
+  Disponível não baixou). Comparar totais do mesmo status, inclusive quando a opção não aparece no filtro.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.
