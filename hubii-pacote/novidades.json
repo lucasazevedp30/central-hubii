@@ -1,6 +1,15 @@
 {
  "versoes": [
   {
+   "v": "2.28.3",
+   "data": "17/12/2026",
+   "itens": [
+    "O Baixa Hubii fica vinculado à aba que iniciou a rotina. As outras abas do mesmo perfil podem consultar produtos e estoque.",
+    "O painel de baixa aparece só em Pendências. No PDV, Alt + Shift + P para a rotina.",
+    "Se a aba fechar, confirme “Recuperar nesta aba” em Pendências e confira a última venda antes de continuar."
+   ]
+  },
+  {
    "v": "2.28.2",
    "data": "16/12/2026",
    "itens": [
