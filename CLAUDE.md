@@ -3,6 +3,9 @@
 Automação de impressão e pendências da Pet Fun (unidade PF19 Américas) para pedidos da Shopee
 vendidos pelo Hubii. O código fica em `hubii-pacote/` (é exatamente o que vai dentro do zip).
 
+## Publicação
+- Publicação autorizada permanentemente pelo usuário em 17/12/2026: após implementar e testar uma melhoria/correção, preparar e publicar a nova versão na `main` sem pedir nova autorização de publicação. A instalação é manual: o usuário escolhe quando clicar em Instalar após terminar a tarefa em andamento. Isso não autoriza ações irreversíveis nos sistemas da loja. Usar branch de trabalho e informar versão, testes e limitações.
+
 ## Como falar com o usuário
 - Responder sempre em **português**, com passos curtos. O usuário **não programa**: prefere botões e
   passo a passo simples.
@@ -187,5 +190,6 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   Descritivos usam Esperando NFe do Hub. Etiquetas e leitura automática para conferência usam Esperando Expedição.
   Excluir os intermediários (Aguardando Adensamento, Aguardando Etiqueta da Transportadora e Etiqueta Hub
   Disponível não baixou). Comparar totais do mesmo status, inclusive quando a opção não aparece no filtro.
+- OneHub (2.28.4): nova consulta completa substitui a anterior, mesmo no mesmo dia; lista interrompida pode retomar sem reconsultar os já feitos da mesma lista. O CSV concluído é gravado imediatamente e a planilha acompanha mudanças no armazenamento e relê antes de gerar. Não mistura rodadas. Teste `node tests/onehub-consulta.cjs` em simulação; validar na loja.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.
