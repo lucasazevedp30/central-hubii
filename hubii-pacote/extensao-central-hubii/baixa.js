@@ -1,12 +1,33 @@
 (() => {
 if (window.__baixaHubii) return;
 window.__baixaHubii = true;
-const KEY = 'baixaHubii';
-const store = {
-  get: () => new Promise(r => chrome.storage.local.get(KEY, o => r(o[KEY] || null))),
-  set: s => new Promise(r => chrome.storage.local.set({ [KEY]: s }, r)),
-  del: () => new Promise(r => chrome.storage.local.remove(KEY, r))
+if (window.top !== window) return;
+let execucao = null, acesso = null, encerrada = false;
+const naRotaPendencias = () => {
+  const u = new URL(location.href);
+  return u.searchParams.get('p') === 'caixa' && u.searchParams.get('s') === 'pendencias';
 };
+const pedir = async (acao, dados = {}) => {
+  if (encerrada) throw new Error('parado');
+  let r;
+  try { r = await chrome.runtime.sendMessage({ central: 'baixa', acao, execucao, ...dados }); }
+  catch (e) { /* Sem confirmação do background, não continuar. */ }
+  if (encerrada) throw new Error('parado');
+  if (!r || r.erro || (!r.ok && acao !== 'ler')) {
+    PARAR = true;
+    S = null;
+    acesso = { bloqueada: true, erro: !r || r.erro };
+    if (!painel && naRotaPendencias()) montarPainel();
+    if (painel) desenharControles();
+    throw new Error('parado');
+  }
+  return r;
+};
+window.addEventListener('pagehide', () => { encerrada = true; PARAR = true; });
+window.addEventListener('pageshow', ev => {
+  // Uma página restaurada pelo botão Voltar pode conter uma cópia antiga.
+  if (ev.persisted && (S || painel)) location.reload();
+});
 // relógio em Worker + áudio mudo + trava de Web Locks: evitam que o Chrome atrase esta aba quando ela fica em segundo plano
 let relogio = null; const esperaPend = {}; let seqRel = 0;
 try {
@@ -14,11 +35,15 @@ try {
   relogio.onmessage = e => { const f = esperaPend[e.data]; if (f) { delete esperaPend[e.data]; f(); } };
   relogio.onerror = () => { relogio = null; };
 } catch (e) { relogio = null; }
-const sleep = ms => new Promise(r => {
+const dormir = ms => new Promise(r => {
   if (!relogio) { setTimeout(r, ms); return; }
   const id = ++seqRel; esperaPend[id] = r; relogio.postMessage({ id, ms });
   setTimeout(() => { if (esperaPend[id]) { delete esperaPend[id]; r(); } }, ms + 4000);
 });
+const sleep = async ms => {
+  await dormir(ms);
+  if (PARAR || encerrada) throw new Error('parado');
+};
 const manterAcordado = () => {
   try { if (navigator.locks && navigator.locks.request) navigator.locks.request('baixa-hubii', () => new Promise(() => {})); } catch (e) {}
   try {
@@ -50,7 +75,7 @@ const esperar = async (fn, seg = 20) => {
     const r = fn(); if (r) return r;
     if (document.hidden && oculto < 7200) {
       oculto++; i--;
-      if (!avisou) { avisou = true; try { say('Esta aba ficou em segundo plano: o Chrome pausa a tela. Volte para esta aba que eu continuo sozinho.'); } catch (e) {} }
+      if (!avisou) { avisou = true; await say('Esta aba ficou em segundo plano: o Chrome pausa a tela. Volte para esta aba que eu continuo sozinho.'); }
     }
     await sleep(250);
   }
@@ -93,18 +118,21 @@ const esperarCampoValor = async (achaModal, modalIni, esperado, seg) => {
 
 // ---------- painel
 let painel, linhaEl, corpoEl, pintaProgFn = null;
-const salvar = () => store.set(S);
+const salvar = async () => {
+  if (!S || PARAR) throw new Error('parado');
+  await pedir('salvar', { estado: S });
+  if (PARAR) throw new Error('parado');
+};
 const say = async m => {
   console.log('[Baixa Hubii]', m);
   if (linhaEl) linhaEl.textContent = m;
   if (pintaProgFn) pintaProgFn();
   if (S) { S.status = m; S.log = (S.log || []).concat(new Date().toLocaleTimeString('pt-BR') + ' ' + m).slice(-40); await salvar(); }
 };
-const resultado = async (item, res, det) => {
+const registrarResultado = (item, res, det) => {
   try { if (window.__centralReg) window.__centralReg.add({ k: 'baixa', t: Date.now(), ms: Math.min(600000, Math.max(0, Date.now() - (S.itemT0 || Date.now()))), res: String(res) }); } catch (e) {}
   S.itemT0 = 0;
   S.resultados.push({ nome: item.nome, res, det: det || '', hora: new Date().toLocaleString('pt-BR') });
-  await salvar();
 };
 const relatorio = () => (S && S.resultados || []).map(r => [r.nome, r.res, r.det, r.hora].join('\t')).join('\n');
 // ---------- carregar planilha (.xlsx / .csv)
@@ -232,19 +260,44 @@ const montarPainel = () => {
   cab.onpointerdown = e => { if (e.target.id === 'bh-min') return; arr = true; const r = painel.getBoundingClientRect(); ox = e.clientX - r.left; oy = e.clientY - r.top; cab.setPointerCapture(e.pointerId); };
   cab.onpointermove = e => { if (!arr) return; painel.style.left = (e.clientX - ox) + 'px'; painel.style.top = (e.clientY - oy) + 'px'; painel.style.bottom = 'auto'; };
   cab.onpointerup = () => { arr = false; };
-  // só aparece na tela de Pendências (ou enquanto uma baixa está em andamento)
-  const mostrar = () => { try { const v = ehPend() || !!(S && (S.rodando || /PDV Premium/i.test(document.body.innerText))); painel.style.display = v ? '' : 'none'; } catch (e) {} };
+  const mostrar = () => { painel.style.display = ehPend() ? '' : 'none'; };
   mostrar(); setInterval(mostrar, 1000);
   cab.querySelector('#bh-min').onclick = () => { corpoEl.style.display = corpoEl.style.display === 'none' ? '' : 'none'; };
 };
 const PASTEL = { '#c8f7c5': ['#e2f3e6', '#0b3d1a', '#b7dcc2'], '#ffe9a8': ['#fff1cc', '#5e4700', '#ecd58a'], '#ffd6d6': ['#fff', '#a3261b', '#a3261b'], '#d9ccff': ['#ece9fb', '#3a1f6d', '#c9bff0'], primario: ['#5b3cc4', '#fff', '#5b3cc4'] };
-const btn = (t, f, cor) => { const b = document.createElement('button'); b.textContent = t; const c = PASTEL[cor] || ['#fff', '#3a1f6d', '#b9b2dc']; b.style.cssText = 'margin:4px 6px 0 0;padding:8px 14px;cursor:pointer;color:' + c[1] + ';border-radius:9px;font:600 13px Segoe UI,system-ui,Arial,sans-serif;border:' + (cor === '#ffd6d6' ? '2px' : '1px') + ' solid ' + c[2] + ';background:' + c[0]; b.onclick = f; return b; };
+const btn = (t, f, cor) => {
+  const b = document.createElement('button'); b.textContent = t; const c = PASTEL[cor] || ['#fff', '#3a1f6d', '#b9b2dc']; b.style.cssText = 'margin:4px 6px 0 0;padding:8px 14px;cursor:pointer;color:' + c[1] + ';border-radius:9px;font:600 13px Segoe UI,system-ui,Arial,sans-serif;border:' + (cor === '#ffd6d6' ? '2px' : '1px') + ' solid ' + c[2] + ';background:' + c[0];
+  b.onclick = async () => {
+    if (b.disabled || encerrada || !ehPend()) return;
+    b.disabled = true;
+    try { await f(); } catch (e) { if (e.message !== 'parado') console.error(e); }
+    finally { b.disabled = false; }
+  };
+  return b;
+};
 const desenharControles = () => {
+  if (!painel) return; // durante o PDV só existe o executor
   corpoEl.innerHTML = '';
   if (pintaProgFn) pintaProgFn();
+  if (acesso && acesso.bloqueada) {
+    linhaEl.textContent = acesso.erro ? 'Não consegui confirmar o controle da baixa. Parei por segurança.' :
+      'Baixa vinculada a outra aba. Continue nela ou verifique novamente se ela foi fechada.';
+    corpoEl.append(btn('Verificar novamente', consultar));
+    return;
+  }
+  if (acesso && acesso.recuperar) {
+    const a = acesso;
+    linhaEl.textContent = 'Baixa sem aba responsável. Registro ' + (a.i + 1) + ' de ' + a.total + ' · fase ' + a.fase + '.';
+    corpoEl.append(btn('Recuperar nesta aba', async () => {
+      if (!confirm('Assumir a baixa nesta aba? O progresso será mantido e a fila ficará parada para revisão. Confira a última venda no OnePet antes de continuar.')) return;
+      aplicar(await pedir('recuperar', { confirmado: true }));
+    }, 'primario'), btn('Verificar novamente', consultar));
+    return;
+  }
   const rodando = S && S.rodando;
   if (rodando) {
-    corpoEl.append(btn('Parar', async () => { PARAR = true; S.rodando = false; await say('Parado. Feitos: ' + S.resultados.length + ' de ' + S.fila.length + '.'); desenharControles(); }, '#ffd6d6'));
+    corpoEl.append(btn('Parar', pararPeloUsuario, '#ffd6d6'), document.createTextNode('No PDV, use Alt + Shift + P para parar.'));
+
     return;
   }
   const ta = document.createElement('textarea');
@@ -290,23 +343,31 @@ const desenharControles = () => {
     cx.textContent = 'Parou no cliente ' + (S.i + 1) + ' de ' + S.fila.length + ': ' + it.nome + ' (' + onde + ').' + (S.motivo ? ' Motivo: ' + S.motivo : '') + ' Já feitos: ' + (S.resultados || []).filter(r => r.res === 'baixado').length + ' baixado(s).';
     cx.append(document.createElement('br'));
     const retomar = async modo => {
-      PARAR = false;
+      if (ocupado || iniciando) return;
       const f = S.fase === 'parado' ? (S.faseParou || 'busca') : S.fase;
-      if (modo === 'pular') { await resultado(it, 'pulado', 'pulado à mão depois de parar' + (S.motivo ? ': ' + S.motivo : '')); S.i++; S.fase = 'busca'; S.atual = null; }
-      else if (modo === 'conferir' && S.atual) S.fase = 'verifica';
-      else S.fase = f;
-      if (S.fase === 'pdv' && !ehPdv()) { S.fase = 'busca'; S.tentaPdv = 0; }
-      S.rodando = true; S.motivo = ''; S.itemT0 = Date.now(); manterAcordado(); await salvar(); desenharControles();
-      if (S.fase === 'busca' && !ehPend()) { location.href = S.urlPend; return; }
-      loop();
+      if (modo === 'igual' && f === 'pdv' && !confirm('A venda parou no PDV. Confira no OnePet se houve pagamento ou finalização. Só continue se tiver certeza de que nenhum deles aconteceu. Reabrir esta venda?')) return;
+      iniciando = true;
+      try {
+        PARAR = false;
+        if (modo === 'pular') { registrarResultado(it, 'pulado', 'pulado à mão depois de parar' + (S.motivo ? ': ' + S.motivo : '')); S.i++; S.fase = 'busca'; S.atual = null; }
+        else if (modo === 'conferir' && S.atual) S.fase = 'verifica';
+        else S.fase = f;
+        if (S.fase === 'pdv' && !ehPdv()) { S.fase = 'busca'; S.tentaPdv = 0; }
+        S.rodando = true; S.motivo = ''; S.itemT0 = Date.now();
+        aplicar(await pedir('retomar', { estado: S }));
+        if (S.fase === 'busca' && !ehPend()) { location.href = S.urlPend; return; }
+        loop();
+      } finally { iniciando = false; }
     };
     cx.append(btn('Continuar de onde parou', () => retomar('igual'), '#c8f7c5'));
-    if (S.atual && S.fase === 'parado' && S.faseParou === 'pdv') cx.append(btn('Já finalizei à mão: conferir', () => retomar('conferir'), '#ffe9a8'));
+    if (S.atual && (S.fase === 'pdv' || (S.fase === 'parado' && S.faseParou === 'pdv'))) cx.append(btn('Já finalizei à mão: conferir', () => retomar('conferir'), '#ffe9a8'));
     cx.append(btn('Pular este cliente', () => retomar('pular')));
     corpoEl.append(cx);
   }
-  corpoEl.append(linPl, infoPl, ta, sel);
-  corpoEl.append(btn('Iniciar', async () => {
+  const pendente = S && !['fim', 'testefim'].includes(S.fase);
+  if (!pendente) corpoEl.append(linPl, infoPl, ta, sel);
+  if (!pendente) corpoEl.append(btn('Iniciar', async () => {
+    if (iniciando || ocupado) return;
     const fila = ta.value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
       const p = l.split(/\t|;/).map(x => x.trim());
       if (p.length > 1) {
@@ -325,19 +386,21 @@ const desenharControles = () => {
     const nMao = fila.filter(x => x.manual).length;
     if (sel.value === '3' && !confirm('Vai dar baixa (finalizar a venda) em até ' + fila.length + ' pedido(s). Não dá para desfazer.' + (nMao ? '\n\n' + nMao + ' deles foram colocados à mão: para esses o valor NÃO é conferido (você já verificou). Os da planilha continuam conferindo o valor e param se não bater.' : '') + '\n\nContinuar?')) return;
     PARAR = false;
-    S = { rodando: true, nivel: parseInt(sel.value, 10), fila, i: 0, fase: 'busca', atual: null, urlPend: location.href, resultados: [], log: [] };
-    manterAcordado(); await salvar(); desenharControles(); loop();
+    const estado = { rodando: true, nivel: parseInt(sel.value, 10), fila, i: 0, fase: 'busca', atual: null, urlPend: location.href, resultados: [], log: [] };
+    iniciando = true;
+    try { aplicar(await pedir('iniciar', { estado })); loop(); }
+    finally { iniciando = false; }
   }, 'primario'));
   if (S) {
-    if (S.resultados && S.resultados.length) corpoEl.append(btn('Copiar relatório', () => { navigator.clipboard.writeText('Cliente\tResultado\tDetalhe\tHora\n' + relatorio()); say('Relatório copiado (' + S.resultados.length + ' linhas).'); }));
-    corpoEl.append(btn('Limpar', async () => { await store.del(); S = null; linhaEl.textContent = ''; desenharControles(); }));
+    if (S.resultados && S.resultados.length) corpoEl.append(btn('Copiar relatório', () => { navigator.clipboard.writeText('Cliente\tResultado\tDetalhe\tHora\n' + relatorio()); linhaEl.textContent = 'Relatório copiado (' + S.resultados.length + ' linhas).'; }));
+    corpoEl.append(btn('Limpar', async () => { if (pendente && !confirm('Descartar a fila parada e o progresso guardado?')) return; await pedir('limpar'); aplicar({ ok: true }); }));
   }
 };
 
 // ---------- leitura das telas
 const ehPdv = () => !!lerTotais() || (/PDV Premium/i.test(document.body.innerText) && [...document.querySelectorAll('button')].some(b => nt(txt(b)).includes('finalizar venda')));
 const achaBotao = t => [...document.querySelectorAll('button')].find(b => visivel(b) && nt(txt(b)).includes(t));
-const ehPend = () => [...document.querySelectorAll('table')].some(t => t.getClientRects().length && /c[oó]digo/i.test(t.innerText) && /cliente/i.test(t.innerText));
+const ehPend = () => naRotaPendencias() && !ehPdv() && [...document.querySelectorAll('table')].some(t => t.getClientRects().length && /c[oó]digo/i.test(t.innerText) && /cliente/i.test(t.innerText));
 const lerTotais = () => {
   const m = document.body.innerText.replace(/\s+/g, ' ').match(/TOTAL\s*R\$\s*([\d.,]+)\s*PAGO\s*R\$\s*([\d.,]+)\s*RESTANTE\s*R\$\s*([\d.,]+)/i);
   return m ? { total: money(m[1]), pago: money(m[2]), restante: money(m[3]) } : null;
@@ -373,11 +436,18 @@ const acharIconeHubii = tr => {
   return e || null;
 };
 const proximo = async (item, res, det) => {
-  await resultado(item, res, det);
+  // Resultado e posição seguinte formam um único ponto de retomada.
+  registrarResultado(item, res, det);
   S.i++; S.fase = 'busca'; S.atual = null; S.tentaPdv = 0; await salvar();
 };
 const paraPendencias = async () => { await salvar(); if (!ehPend()) { location.href = S.urlPend; await sleep(60000); } };
-const parar = async m => { S.rodando = false; if (S.fase !== 'parado') S.faseParou = S.fase; S.fase = 'parado'; S.motivo = m; await say(m); desenharControles(); };
+const parar = async m => {
+  S.rodando = false;
+  if (S.fase !== 'parado') S.faseParou = S.fase;
+  S.fase = 'parado'; S.motivo = m;
+  await say(m); desenharControles();
+  if (!naRotaPendencias()) alert(m + '\nVolte a Pendências nesta mesma aba para consultar o andamento.');
+};
 
 // ---------- etapas
 const etapaBusca = async () => {
@@ -475,8 +545,10 @@ const etapaPdv = async () => {
   if (!pago) { await parar('Depois de confirmar, PAGO não ficou igual ao TOTAL. Parei sem finalizar.'); return; }
   if (S.nivel === 2) {
     await say('Teste 2 ok: pagamento Hubii de ' + fmt(t.total) + ' lançado. NÃO finalizei. Revise a tela; para desfazer use Cancelar do PDV.');
-    await resultado(item, 'teste 2 ok', 'pagamento lançado, não finalizado');
-    S.rodando = false; S.fase = 'testefim'; await salvar(); desenharControles(); return;
+    registrarResultado(item, 'teste 2 ok', 'pagamento lançado, não finalizado');
+    S.rodando = false; S.fase = 'testefim'; await salvar(); desenharControles();
+    if (!naRotaPendencias()) alert(S.status);
+    return;
   }
   const fin = await esperar(() => { const b = achaBotao('finalizar venda'); return b && !b.disabled ? b : null; }, 10);
   if (!fin) { await parar('"Finalizar venda" não habilitou. Parei.'); return; }
@@ -503,7 +575,7 @@ const etapaVerifica = async () => {
   if (!ehPend()) { await esperar(ehPend, 25); if (!ehPend()) { location.href = S.urlPend; await sleep(60000); return; } }
   await say('Conferindo se ' + item.nome + ' saiu da Pendências...');
   const rows = await buscar(limpaNome(item.nome));
-  if (rows.some(r => r.codigo === S.atual.codigo)) { await resultado(item, 'ATENÇÃO', 'a venda ' + S.atual.codigo + ' continua na Pendências depois de finalizar'); await parar('ATENÇÃO: a venda ' + S.atual.codigo + ' ainda está na Pendências. Parei; confira à mão.'); return; }
+  if (rows.some(r => r.codigo === S.atual.codigo)) { registrarResultado(item, 'ATENÇÃO', 'a venda ' + S.atual.codigo + ' continua na Pendências depois de finalizar'); await parar('ATENÇÃO: a venda ' + S.atual.codigo + ' ainda está na Pendências. Parei; confira à mão.'); return; }
   await proximo(item, 'baixado', 'venda ' + S.atual.codigo + ' pago ' + fmt(S.atual.pdv || S.atual.total || 0) + (S.atual.pdv && !igual(S.atual.pdv, S.atual.total) ? ' (pendência ' + fmt(S.atual.total || 0) + ')' : '') + (S.atual.aMao ? ' [colocado à mão: valor não conferido]' : ''));
 };
 const loop = async () => {
@@ -518,13 +590,40 @@ const loop = async () => {
     }
   } catch (e) {
     if (e.message !== 'parado') { console.error(e); if (S) { S.rodando = false; await say('Erro: ' + e.message); desenharControles(); } }
-  } finally { ocupado = false; }
+  } finally { ocupado = false; if (PARAR && painel) desenharControles(); }
 };
-(async () => {
-  S = await store.get();
-  montarPainel();
-  if (S) linhaEl.textContent = S.status || '';
-  desenharControles();
-  if (S && S.rodando) { await sleep(1500); loop(); }
-})();
+let iniciando = false;
+const aplicar = r => {
+  acesso = r; S = r.estado || null; execucao = r.execucao || null;
+  if (!painel && naRotaPendencias()) montarPainel();
+  if (painel) { linhaEl.textContent = (S && S.status) || ''; desenharControles(); }
+};
+const pararPeloUsuario = async () => {
+  if (PARAR || !S || !S.rodando) return;
+  PARAR = true; S.rodando = false;
+  S.status = 'Parado. Feitos: ' + S.resultados.length + ' de ' + S.fila.length + '.';
+  await pedir('salvar', { estado: S });
+  aplicar({ ok: true, estado: S, execucao });
+  if (!naRotaPendencias()) alert('Baixa parada. Confira o PDV antes de voltar a Pendências na mesma aba.');
+};
+window.addEventListener('keydown', ev => {
+  if (ev.isTrusted && S && S.rodando && ev.altKey && ev.shiftKey && ev.code === 'KeyP' && !ev.repeat) {
+    pararPeloUsuario().catch(() => {});
+  }
+});
+async function consultar() {
+  const r = await pedir('ler');
+  aplicar(r);
+  if (!S || !S.rodando) return;
+  // Uma nova página após o início do pagamento não prova se o PDV o aceitou.
+  // A fase "verifica" já foi gravada antes da confirmação final e só consulta.
+  if (S.fase === 'pdv' && S.nivel !== 1 && S.atual && S.atual.pdv != null) {
+    await parar('PDV recarregado durante a operação. Verifique a venda no OnePet antes de retomar.');
+    return;
+  }
+  PARAR = false;
+  await sleep(1500);
+  if (!PARAR && !encerrada) await loop();
+}
+consultar().catch(e => { if (e.message !== 'parado') console.error(e); });
 })();

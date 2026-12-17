@@ -111,6 +111,14 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   nos chats. Ideias futuras: aba de produtos por semana, modo acompanhamento (só leitura) para supervisor.
 - Aba Novidades (2.23.0): lê `hubii-pacote/novidades.json`; `publicar.sh` acrescenta cada versão sozinho a partir
   do arquivo de notas (linhas que começam com "- ").
+- Baixa no OnePet (2.28.3): o controlador em `background.js` serializa os pedidos por perfil do Chrome.
+  A fila continua em `chrome.storage.local.baixaHubii`. A permissão de executar fica em `chrome.storage.session`
+  e depende da aba, documento, origem e identificador da execução. Só a aba responsável pode gravar ou parar.
+  O painel aparece em Pendências (`p=caixa&s=pendencias`). Durante o PDV, Alt + Shift + P para na aba responsável.
+  Se a aba fechar ou a sessão não tiver responsável (inclusive fila de versões anteriores), abrir Pendências,
+  usar “Verificar novamente” se preciso e confirmar “Recuperar nesta aba”. A fila permanece parada até revisão.
+  Conferir a última venda no OnePet antes de retomar. Na fase de verificação nunca repetir o pagamento.
+  Teste local com Chromium, OnePet fictício e APIs do Chrome simuladas: `python tests/baixa-abas.py` (Playwright).
 - Baixa, janela de pagamento (2.23.1, `baixa.js` `esperarCampoValor`): espera até 15 s o campo "Valor" aparecer com o valor
   IGUAL ao RESTANTE (antes: 0,6 s e uma leitura só, e parava com "não achei o campo"). Valor diferente continua parando.
   A mensagem de parada traz detalhes (campos visíveis, rótulo, botão Confirmar). O valor estar "selecionado" não influencia

@@ -50,7 +50,7 @@ const estadoPagina = async () => {
     if (!d) verif(L, false, 'Leitura da tela do OnePet', 'o leitor da Baixa não respondeu (recarregue a página com F5)');
     else {
       L.push('Tela reconhecida: ' + (d.pend ? 'Pendências' : d.pdv ? 'PDV' : 'outra (nem Pendências nem PDV)'));
-      verif(L, d.painel, 'Painel Baixa Hubii visível', d.pend || d.pdv ? '' : 'normal fora de Pendências/PDV');
+      verif(L, d.painel === d.pend, 'Painel Baixa Hubii somente em Pendências', d.painel ? 'visível' : 'oculto');
       verif(L, !d.sessao, 'Estado da baixa guardado', d.sessao || 'nenhuma baixa em andamento');
     }
     L.push('Pendências coletadas guardadas neste navegador: ' + (d && d.coletadas != null ? d.coletadas : '?'));

@@ -1,3 +1,101 @@
+// Baixa Hubii: um único escritor por perfil. A fila sobrevive ao fechamento
+// do Chrome, mas a autorização da aba só vale na sessão atual do navegador.
+const BAIXA = 'baixaHubii', DONA = 'central_aba_baixa';
+let filaBaixa = Promise.resolve();
+const serializarBaixa = fn => {
+  const tarefa = filaBaixa.then(fn);
+  filaBaixa = tarefa.catch(() => {}); // um erro não trava as próximas solicitações
+  return tarefa;
+};
+const pendenciasBaixa = u => u.searchParams.get('p') === 'caixa' && u.searchParams.get('s') === 'pendencias';
+const emAberto = s => s && s.fase !== 'fim' && s.fase !== 'testefim';
+const gravarBaixa = estado => chrome.storage.local.set({ [BAIXA]: estado });
+const interromperBaixa = async dona => {
+  const s = (await chrome.storage.local.get(BAIXA))[BAIXA];
+  if (emAberto(s) && s.execucao === dona.execucao) {
+    await gravarBaixa({ ...s, rodando: false, status: 'Aba responsável fechada. Confira o andamento antes de continuar.' });
+  }
+  await chrome.storage.session.remove(DONA);
+};
+chrome.tabs.onRemoved.addListener(id => {
+  serializarBaixa(async () => {
+    const dona = (await chrome.storage.session.get(DONA))[DONA];
+    if (dona && dona.aba === id) await interromperBaixa(dona);
+  });
+});
+async function controlarBaixa(m, sender) {
+  const aba = sender.tab && sender.tab.id, doc = sender.documentId;
+  const u = new URL(sender.url);
+  const negar = { bloqueada: true };
+  if (!Number.isInteger(aba) || aba < 0 || sender.frameId !== 0 || !doc ||
+      (sender.documentLifecycle && sender.documentLifecycle !== 'active') ||
+      u.protocol !== 'https:' || !u.hostname.endsWith('.onepet.com.br') || u.hostname === 'onehub.onepet.com.br') return negar;
+  const pend = pendenciasBaixa(u);
+  let dona = (await chrome.storage.session.get(DONA))[DONA];
+  // Uma consulta de produto não precisa receber a fila.
+  if (!pend && (!dona || dona.aba !== aba)) return negar;
+  const s = (await chrome.storage.local.get(BAIXA))[BAIXA] || null;
+  if (!s || !dona || s.execucao !== dona.execucao) dona = null;
+  if (dona && dona.aba !== aba && emAberto(s)) {
+    // Recupera também se o worker perdeu o evento de fechamento.
+    const abertas = await chrome.tabs.query({});
+    if (abertas.some(t => t.id === dona.aba)) return negar;
+    await interromperBaixa(dona);
+    dona = null;
+  }
+  const mesma = dona && dona.aba === aba && dona.origem === u.origin;
+  const titular = mesma && dona.doc === doc && s.execucao === m.execucao;
+  if (m.acao === 'salvar') {
+    if (!titular || !emAberto(s) || !s.rodando || m.estado.execucao !== s.execucao) return negar;
+    await gravarBaixa(m.estado);
+    return { ok: true };
+  }
+  if (!pend && !(mesma && s.rodando && ['pdv', 'verifica'].includes(s.fase))) return negar;
+  if (emAberto(s) && dona && !mesma) return negar;
+  const anterior = s && (s.execucao || 'legado');
+  if (m.acao === 'ler') {
+    if (emAberto(s) && !dona) {
+      if (s.urlPend && new URL(s.urlPend).origin !== u.origin) return negar;
+      return { recuperar: true, execucao: anterior, i: s.i, total: s.fila.length, fase: s.faseParou || s.fase };
+    }
+    if (mesma && dona.doc !== doc && emAberto(s)) {
+      await chrome.storage.session.set({ [DONA]: { ...dona, doc } });
+    }
+    return { ok: true, estado: s, execucao: anterior };
+  }
+  // Comparação com a lista vista pelo operador, inclusive em duas telas já abertas.
+  if (!pend || m.execucao !== anterior) return negar;
+  if (m.acao === 'limpar') {
+    if (s && !s.rodando && (!emAberto(s) || titular)) {
+      await chrome.storage.local.remove(BAIXA);
+      await chrome.storage.session.remove(DONA);
+      return { ok: true };
+    }
+    return negar;
+  }
+  let estado;
+  if (m.acao === 'recuperar' && !dona && emAberto(s) && m.confirmado === true) {
+    if (s.urlPend && new URL(s.urlPend).origin !== u.origin) return negar;
+    estado = { ...s, rodando: false, status: 'Andamento recuperado. Confira o registro antes de continuar.' };
+  } else if (m.acao === 'retomar' && titular && emAberto(s) && !s.rodando) {
+    if (m.estado.execucao !== s.execucao || !m.estado.rodando) return negar;
+    estado = m.estado;
+  } else if (m.acao === 'iniciar' && !emAberto(s) && m.estado.fase === 'busca' && m.estado.rodando) {
+    estado = m.estado;
+  } else return negar;
+  estado.execucao = crypto.randomUUID();
+  // Se a gravação falhar entre as duas operações, chaves diferentes exigem
+  // recuperação explícita. Uma autorização antiga nunca serve para outra fila.
+  await chrome.storage.session.set({ [DONA]: { aba, doc, origem: u.origin, execucao: estado.execucao } });
+  await gravarBaixa(estado);
+  return { ok: true, estado, execucao: estado.execucao };
+}
+chrome.runtime.onMessage.addListener((m, sender, responder) => {
+  if (!m || m.central !== 'baixa') return;
+  serializarBaixa(() => controlarBaixa(m, sender)).then(responder, () => responder({ erro: true }));
+  return true;
+});
+
 // Fecha a aba da etiqueta aberta pelo Hubii quando a Central está só LENDO o código BR (sem imprimir).
 // A Central avisa "ativo" na aba do Hubii; qualquer aba aberta a partir dela é fechada logo depois.
 const guardar = ativos => { try { chrome.storage.session.set({ central_fechar_abas: ativos }); } catch (e) {} };
