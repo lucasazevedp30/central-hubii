@@ -311,6 +311,17 @@ const salvar = (tipo, csvTxt) => {
   clearTimeout(pend[tipo]);
   pend[tipo] = setTimeout(() => { if (csvTxt && csvTxt.length > 20) stSet({ [CH[tipo]]: { t: Date.now(), csv: csvTxt } }); }, 1500);
 };
+// Uma consulta concluída não pode depender do temporizador de redesenho da tabela.
+const salvarAgora = async (tipo, csvTxt) => {
+  if (!['hub', 'oh'].includes(tipo) || !csvTxt || csvTxt.length <= 20) throw new Error('Resultado inválido');
+  clearTimeout(pend[tipo]);
+  await new Promise((resolve, reject) => {
+    try { chrome.storage.local.set({ [CH[tipo]]: { t: Date.now(), csv: csvTxt } }, () => {
+      const erro = chrome.runtime.lastError;
+      if (erro) reject(new Error(erro.message)); else resolve();
+    }); } catch (e) { reject(e); }
+  });
+};
 const hoje = () => new Date().toLocaleDateString('pt-BR');
 const hora = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const dadosGuardados = async () => {
@@ -333,13 +344,15 @@ const abrir = async () => {
   let hubTxt = g.hub ? g.hub.csv : '', ohTxt = g.oh ? g.oh.csv : '';
   let hubInfo = g.hub ? 'guardado em ' + hora(g.hub.t) : '', ohInfo = g.oh ? 'guardado em ' + hora(g.oh.t) : '';
   let hubT = g.hub ? g.hub.t : 0, ohT = g.oh ? g.oh.t : 0;
+  const repintar = {};
   const diaDe = t => t ? new Date(t).toLocaleDateString('pt-BR') : '';
   const e = (tag, css, txt) => { const x = document.createElement(tag); if (css) x.style.cssText = css; if (txt != null) x.textContent = txt; return x; };
   const fundo = e('div', 'position:fixed;inset:0;z-index:2147483647;background:rgba(20,10,50,.55);display:flex;align-items:center;justify-content:center;font:13px/1.4 Segoe UI,Arial,sans-serif');
   fundo.id = 'central-plan';
   const jan = e('div', 'background:#fff;color:#222;width:560px;max-width:94vw;max-height:92vh;overflow:auto;border-radius:10px;box-shadow:0 6px 30px rgba(0,0,0,.45)');
   const topo = e('div', 'background:#3a1f6d;color:#fff;padding:12px 16px;font-weight:700;font-size:15px;display:flex;justify-content:space-between', 'Planilha de pendências');
-  const fecha = e('span', 'cursor:pointer', '✕'); fecha.onclick = () => fundo.remove(); topo.appendChild(fecha);
+  const fechar = () => { fundo.remove(); chrome.storage.onChanged.removeListener(mudanca); };
+  const fecha = e('span', 'cursor:pointer', '✕'); fecha.onclick = fechar; topo.appendChild(fecha);
   const corpo = e('div', 'padding:14px 16px');
   const bloco = (titulo, tipo) => {
     const caixa = e('div', 'border:1px solid #d9d3ea;border-radius:8px;padding:8px 10px;margin-bottom:10px');
@@ -360,8 +373,8 @@ const abrir = async () => {
     };
     const bTira = e('button', 'padding:3px 10px;cursor:pointer;border:1px solid #e0a2a2;border-radius:5px;background:#fdf1ef;color:#7a1d12;margin-left:6px', 'Não usar o OneHub');
     bTira.onclick = async () => { await stDel(CH.oh); ohTxt = ''; ohInfo = ''; ohT = 0; pinta(); msg.style.color = '#333'; msg.textContent = 'OneHub tirado: a planilha (e o Baixa Hubii) passam a usar só o Painel, até você rodar o OneHub de novo ou escolher um CSV.'; };
-    arq.onchange = async () => { const f = arq.files[0]; if (!f) return; const x = await f.text(); if (tipo === 'hub') { hubTxt = x; hubInfo = 'arquivo ' + f.name; hubT = Date.now(); } else { ohTxt = x; ohInfo = 'arquivo ' + f.name; ohT = Date.now(); } await stSet({ [CH[tipo]]: { t: Date.now(), csv: x } }); pinta(); arq.value = ''; };
-    pinta(); caixa.append(t, inf, b); if (tipo === 'oh') caixa.append(bTira); caixa.append(arq); return caixa;
+    arq.onchange = async () => { const f = arq.files[0]; if (!f) return; const x = await f.text(), t = Date.now(); if (tipo === 'hub') { hubTxt = x; hubInfo = 'arquivo ' + f.name; hubT = t; } else { ohTxt = x; ohInfo = 'arquivo ' + f.name; ohT = t; } await stSet({ [CH[tipo]]: { t, csv: x } }); pinta(); arq.value = ''; };
+    repintar[tipo] = pinta; pinta(); caixa.append(t, inf, b); if (tipo === 'oh') caixa.append(bTira); caixa.append(arq); return caixa;
   };
   const chk = e('input'); chk.type = 'checkbox'; chk.checked = !!g.opc.despachoOk;
   const lab = e('label', 'display:block;margin:4px 0 10px;font-size:12px;cursor:pointer');
@@ -370,8 +383,19 @@ const abrir = async () => {
   const linDt = e('div', 'margin-bottom:10px;font-size:12px', 'Data que aparece no título:'); linDt.appendChild(dt);
   const msg = e('div', 'min-height:18px;font-size:12px;margin:6px 0;color:#333');
   const bGera = e('button', 'height:44px;padding:0 22px;cursor:pointer;border:0;border-radius:9px;background:#5b3cc4;color:#fff;font-size:15px;font-weight:700', 'Gerar planilha (.xlsx)');
+  // Buscar novamente na hora de gerar, inclusive se a janela ficou aberta durante a consulta.
+  const atualizar = async () => {
+    const atual = await dadosGuardados();
+    const mudouHub = (atual.hub?.t || 0) !== hubT || (atual.hub?.csv || '') !== hubTxt;
+    const mudouOh = (atual.oh?.t || 0) !== ohT || (atual.oh?.csv || '') !== ohTxt;
+    if (mudouHub) { hubTxt = atual.hub?.csv || ''; hubT = atual.hub?.t || 0; hubInfo = hubT ? 'guardado em ' + hora(hubT) : ''; }
+    if (mudouOh) { ohTxt = atual.oh?.csv || ''; ohT = atual.oh?.t || 0; ohInfo = ohT ? 'guardado em ' + hora(ohT) : ''; }
+    if (mudouHub || mudouOh) { repintar.hub(); repintar.oh(); }
+    return mudouHub || mudouOh;
+  };
   bGera.onclick = async () => {
     try {
+      if (await atualizar()) { msg.style.color = '#9c3a00'; msg.textContent = 'Há uma consulta mais recente. Confira os horários acima e clique em Gerar planilha novamente.'; return; }
       if (!hubTxt) { msg.textContent = 'Falta o CSV do Painel Hubii.'; return; }
       const dados = motor(parseCsv(hubTxt), ohTxt ? parseCsv(ohTxt) : [], { despachoOk: chk.checked });
       await stSet({ [CH.opc]: { despachoOk: chk.checked } });
@@ -386,9 +410,15 @@ const abrir = async () => {
   const dica = e('div', 'font-size:12px;color:#555;margin-top:8px', 'No OnePet, o Baixa Hubii tem o botão "Planilha da Central (última)", que usa estes mesmos dados sem precisar abrir o arquivo.');
   corpo.append(bloco('1. Painel Hubii', 'hub'), bloco('2. OneHub (opcional)', 'oh'), lab, linDt, bGera, msg, dica);
   jan.append(topo, corpo); fundo.appendChild(jan); document.body.appendChild(fundo);
-  fundo.addEventListener('mousedown', ev => { if (ev.target === fundo) fundo.remove(); });
+  const mudanca = (changes, area) => {
+    if (!fundo.isConnected) { chrome.storage.onChanged.removeListener(mudanca); return; }
+    if (area !== 'local' || !(changes[CH.hub] || changes[CH.oh])) return;
+    atualizar().then(mudou => { if (mudou) { msg.style.color = '#1b6b35'; msg.textContent = 'Dados atualizados. Confira os horários antes de gerar a planilha.'; } }).catch(() => {});
+  };
+  chrome.storage.onChanged.addListener(mudanca);
+  fundo.addEventListener('mousedown', ev => { if (ev.target === fundo) fechar(); });
 };
 
-window.__centralPlan = { empacotar, novoEstilo, novaPlanilha, cel, baixar, parseCsv, motor, gerarXlsx, abasParaBaixa, montarPlanilhas, money, COLS, salvar, abrir, ultimaParaBaixa };
+window.__centralPlan = { empacotar, novoEstilo, novaPlanilha, cel, baixar, parseCsv, motor, gerarXlsx, abasParaBaixa, montarPlanilhas, money, COLS, salvar, salvarAgora, abrir, ultimaParaBaixa };
 if (typeof module !== 'undefined') module.exports = window.__centralPlan;
 })();

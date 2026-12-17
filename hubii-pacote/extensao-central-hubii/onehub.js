@@ -330,17 +330,36 @@ obs, endereco: p.endereco, eans: p.eans, cpf: p.cpf,
 }
 async function rodar() {
 if (rodando) return;
+// O bloqueio dura apenas esta consulta, inclusive enquanto grava o resultado final.
+if (navigator.locks && navigator.locks.request) {
+try { await navigator.locks.request('central-oh-consulta', { ifAvailable: true }, async lock => {
+if (!lock) { aviso('Já existe uma consulta OneHub em outra aba. Aguarde ou pare a consulta naquela aba.'); return; }
+await rodarConsulta();
+}); } catch (e) { aviso('Erro ao iniciar consulta: ' + e.message); }
+} else { aviso('Não foi possível garantir uma única consulta. Use o Chrome atualizado.'); }
+}
+async function rodarConsulta() {
+if (rodando) return;
 if (!campoBusca()) { aviso('Não achei a caixa de busca. Abra a lista de Pedidos do OneHub.'); return; }
 const itens = parseEntrada(entrada.value);
 if (!itens.length) { aviso('Cole as pendências primeiro.'); return; }
+// A lista corrente é a única fonte desta rodada; não reaproveitar resultados de outra lista.
+const texto = entrada.value;
+const anterior = localStorage.getItem(CH_ENTRADA) || '';
+const guardado = lerJSON(CH_RES, {});
+const mesmas = texto === anterior;
+const incompleta = mesmas && itens.some(p => !guardado[p.chave]);
+res = incompleta ? Object.fromEntries(itens.filter(p => guardado[p.chave]).map(p => [p.chave, guardado[p.chave]])) : {};
 manterAcordado();
-localStorage.setItem(CH_ENTRADA, entrada.value);
+localStorage.setItem(CH_ENTRADA, texto);
+salvar();
 ordemChaves = itens.map(p => p.chave);
 localStorage.setItem('hubii_oh_ordem', JSON.stringify(ordemChaves));
 rodando = true; parar = false;
 const T0reg = Date.now(); let nReg = 0;
 try {
 const pend = itens.filter(p => !res[p.chave]);
+desenhar();
 let i = 0;
 for (const p of pend) {
 if (parar) break;
@@ -350,7 +369,16 @@ try { await processar(p); } catch (e) { console.error(e); guardar(p, { pedido: '
 nReg++;
 desenhar();
 }
-aviso((parar ? 'Parado. ' : 'Fim. ') + Object.values(res).filter(r => r.pedido).length + ' encontrados no OneHub, ' + Object.values(res).filter(r => !r.pedido).length + ' sem pedido.');
+const resumo = lista().filter(r => r.pedido).length + ' encontrados no OneHub, ' + lista().filter(r => !r.pedido).length + ' sem pedido.';
+if (itens.every(p => !!res[p.chave])) {
+try {
+if (!window.__centralPlan) throw new Error('Planilha da Central não carregada');
+await window.__centralPlan.salvarAgora('oh', csv());
+aviso('Fim. ' + resumo + ' Consulta atual guardada para a planilha da Central.');
+} catch (e) { aviso('Fim. ' + resumo + ' Não consegui guardar a consulta: ' + e.message + '. Baixe o CSV e importe na planilha.'); }
+} else {
+aviso('Parado. ' + resumo + ' Continue com a mesma lista para concluir. A planilha ainda usa a última consulta concluída.');
+}
 } catch (e) {
 aviso('Erro inesperado: ' + e.message);
 } finally { rodando = false; if (nReg > 0 && window.__centralReg) window.__centralReg.add({ k: 'onehub', t0: T0reg, t: Date.now(), n: nReg }); }
@@ -363,7 +391,7 @@ if (ls[0]) p.push('1ª linha: ' + ls[0].bruto.slice(0, 200), 'Lido: pedido ' + l
 aviso(p.join('\n'));
 }
 let ordemChaves = lerJSON('hubii_oh_ordem', []);
-const lista = () => { const idx = {}; ordemChaves.forEach((k, i) => { idx[k] = i; }); return Object.values(res).map((r, i) => ({ r, o: r.chave in idx ? idx[r.chave] : 1e6 + i })).sort((a, b) => a.o - b.o).map(x => x.r); };
+const lista = () => [...new Set(ordemChaves)].filter(k => res[k]).map(k => res[k]);
 const CAB = ['Cliente', 'Pedido (OneHub)', 'Status (OneHub)', 'Situação', 'Data do pedido (OneHub)', 'Total (OneHub)', 'Repasse (OneHub)', 'Código', 'Total da pendência', 'Data da pendência', 'Verificação', 'Observação'];
 const cols = r => [r.cliente, r.pedido, r.status, r.situacao, r.dataH, fmt(r.totalH), fmt(r.repasseH), r.codigo, fmt(r.totalPend), r.dataPend, r.verif, r.obs].map(x => String(x == null ? '' : x).replace(/[\t\r\n]/g, ' '));
 const tsv = () => [CAB.join('\t')].concat(lista().map(r => cols(r).join('\t'))).join('\n');
@@ -399,7 +427,6 @@ const tbody = h('tbody');
 const cab = h('tr', {}, ...['Cliente', 'Pedido', 'Status OneHub', 'Data', 'Situação'].map(t => h('th', { textContent: t, style: 'text-align:left;border-bottom:1px solid #ddd8f2;padding:3px 4px;color:#5a5480' })));
 const rolagem = h('div', { style: 'max-height:40vh;overflow:auto;margin-top:6px;background:#f6f5fc;border-radius:4px' }, h('table', { style: 'width:100%;border-collapse:collapse;font-size:12px' }, h('thead', {}, cab), tbody));
 function desenhar() {
-try { if (window.__centralPlan) window.__centralPlan.salvar('oh', csv()); } catch (e) {}
 tbody.textContent = '';
 lista().forEach(r => {
 const c = [r.cliente, r.pedido, r.status, r.dataH, r.situacao + (r.verif ? ' | ' + r.verif : '') + (r.obs ? ' | ' + r.obs : '')];
@@ -417,7 +444,7 @@ btn('Copiar tabela', () => copiar(tsv())),
 btn('Copiar para o Painel Hubii', () => { const l = lista().filter(r => r.pedido); copiar(l.map(r => [r.codigo, r.cliente, fmt(r.totalPend), r.dataPend, r.endereco || '', r.pedido, (r.eans || []).join(','), r.cpf || ''].join('\t')).join('\n')).then(() => aviso(l.length + ' pendência(s) com número do pedido copiadas. Cole no painel Verificar pendências do Painel Hubii.')); }, 'primario'),
 btn('Copiar lista', () => copiar(blocos())),
 btn('Baixar CSV', baixarCsv),
-btn('Limpar resultados', () => { res = {}; salvar(); desenhar(); aviso('Resultados apagados.'); }, 'suave'),
+btn('Limpar resultados', () => { if (rodando) { aviso('Pare a consulta antes de limpar.'); return; } res = {}; salvar(); desenhar(); aviso('Resultados locais apagados. A última consulta concluída continua guardada na planilha.'); }, 'suave'),
 btn('Fechar', () => { painel.style.display = 'none'; }, 'suave'),
 statusBg, msg, rolagem);
 prepararPainel(painel);

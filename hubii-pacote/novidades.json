@@ -1,6 +1,15 @@
 {
  "versoes": [
   {
+   "v": "2.28.4",
+   "data": "17/12/2026",
+   "itens": [
+    "O OneHub guarda automaticamente a última consulta concluída, mesmo quando há várias consultas no mesmo dia.",
+    "Uma nova consulta não reaproveita resultados antigos; uma consulta interrompida pode continuar com a mesma lista.",
+    "A janela da planilha atualiza os dados e horários guardados, sem precisar importar o CSV manualmente."
+   ]
+  },
+  {
    "v": "2.28.3",
    "data": "17/12/2026",
    "itens": [
