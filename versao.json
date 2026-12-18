@@ -1,8 +1,8 @@
 {
-  "versao": "2.28.5",
-  "arquivo": "versoes/hubii-central-2.28.5.zip",
-  "sha256": "b39471818b3dc1b53f12b70d86cde4c49427d868727d1c3f455df6ace7d7043d",
-  "tamanho": 1041934,
-  "data": "2026-12-18T17:42:51Z",
-  "novidades": "- Na conferência de despacho, o botão \"Desfazer o último\" volta um pedido por clique, em ordem do mais recente para o mais antigo, até não restar nenhum conferido.\n- Funciona também em conferências retomadas e com pedidos marcados à mão ou incluídos ao ler de novo."
+  "versao": "2.28.6",
+  "arquivo": "versoes/hubii-central-2.28.6.zip",
+  "sha256": "4382ed8af35c737f61ec6646a9cf09ad2767bd6c634e2a06ec5ccaa876918d60",
+  "tamanho": 1044093,
+  "data": "2026-12-18T17:49:31Z",
+  "novidades": "- Sons da conferência de despacho independentes do áudio do Hubii.\n- Mantidos os três bipes e os quatro níveis de volume."
 }

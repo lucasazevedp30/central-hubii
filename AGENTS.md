@@ -199,3 +199,5 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.
 
 - Conferência de despacho (2.28.5): `Desfazer o último` passou a desfazer sucessivamente do mais recente ao mais antigo, inclusive após retomar a conferência. Usa hora e sequência para desempatar novas marcações; em registros antigos com a mesma hora, mantém o desempate disponível. Teste: `node tests/conferencia-desfazer.cjs` (simulação).
+
+- Conferência (2.28.6): os três bipes e volumes não mudaram. `conferir.js` envia o tipo/volume ao `background.js`, que usa `conferencia-audio.html`/`.js` em documento offscreen (AUDIO_PLAYBACK) da extensão, independente do áudio do Hubii. Sem som não envia; se falhar, mostra “Som indisponível”. Teste `node tests/conferencia-audio.cjs` (simulação); validar no Chrome da loja com o site silenciado.

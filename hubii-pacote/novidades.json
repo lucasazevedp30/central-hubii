@@ -1,6 +1,14 @@
 {
  "versoes": [
   {
+   "v": "2.28.6",
+   "data": "18/12/2026",
+   "itens": [
+    "Os sons da conferência de despacho são reproduzidos pela extensão, independentemente do áudio da aba do Hubii.",
+    "Mantidos os mesmos bipes de acerto, repetição e erro e as opções de volume. Deixe o site do Hubii silenciado e teste os bipes."
+   ]
+  },
+  {
    "v": "2.28.5",
    "data": "18/12/2026",
    "itens": [
