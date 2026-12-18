@@ -1,6 +1,14 @@
 {
  "versoes": [
   {
+   "v": "2.28.5",
+   "data": "18/12/2026",
+   "itens": [
+    "Na conferência de despacho, o botão \"Desfazer o último\" volta um pedido por clique, em ordem do mais recente para o mais antigo, até não restar nenhum conferido.",
+    "Funciona também em conferências retomadas e com pedidos marcados à mão ou incluídos ao ler de novo."
+   ]
+  },
+  {
    "v": "2.28.4",
    "data": "17/12/2026",
    "itens": [
