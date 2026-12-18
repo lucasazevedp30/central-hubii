@@ -197,3 +197,5 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
 - OneHub (2.28.4): nova consulta completa substitui a anterior, mesmo no mesmo dia; lista interrompida pode retomar sem reconsultar os já feitos da mesma lista. O CSV concluído é gravado imediatamente e a planilha acompanha mudanças no armazenamento e relê antes de gerar. Não mistura rodadas. Teste `node tests/onehub-consulta.cjs` em simulação; validar na loja.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.
+
+- Conferência de despacho (2.28.5): `Desfazer o último` passou a desfazer sucessivamente do mais recente ao mais antigo, inclusive após retomar a conferência. Usa hora e sequência para desempatar novas marcações; em registros antigos com a mesma hora, mantém o desempate disponível. Teste: `node tests/conferencia-desfazer.cjs` (simulação).

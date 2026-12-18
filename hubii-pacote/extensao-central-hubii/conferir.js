@@ -52,6 +52,13 @@ const interpretar = (bruto, S, brs) => {
   return { erro: 'outro', cod };
 };
 
+// Ordem da última conferência até a primeira. Rodadas antigas já têm t; a sequência
+// resolve empates de horário nas novas marcações, inclusive bipes fora da lista.
+const conferidosEmOrdem = S => S.lista.filter(id => S.conf[id]).sort((a, b) =>
+  S.conf[b].t - S.conf[a].t || (S.conf[b].seq || 0) - (S.conf[a].seq || 0) ||
+  Number(b === S.ult) - Number(a === S.ult));
+const proximaSeq = S => (S.seq = (S.seq || 0) + 1);
+
 const abrir = () => {
   const velho = document.getElementById('central-conf'); if (velho) velho.remove();
   let S = ler();
@@ -197,10 +204,10 @@ const abrir = () => {
       colF.append(e('div', 'font-weight:700;margin-bottom:6px;color:#7a1d12', 'Faltam (' + faltam.length + ')' + (termo ? ' · mostrando ' + fV.length : ''))); fV.forEach(id => colF.append(chip(id, false)));
       if (termo && !fV.length && faltam.length) colF.append(e('div', 'color:#5a5480', 'Nenhum pedido que falta bate com a busca.'));
       if (!faltam.length) colF.append(e('div', 'color:#14532d;font-weight:600', 'Nenhum. Todos os pacotes da lista foram conferidos.'));
-      colC.textContent = ''; colC.append(e('div', 'font-weight:700;margin-bottom:6px;color:#14532d', 'Conferidos (' + feitos.length + ')' + (termo ? ' · mostrando ' + cV.length : ''))); cV.slice().sort((a, b) => S.conf[b].t - S.conf[a].t).forEach(id => colC.append(chip(id, true)));
+      colC.textContent = ''; colC.append(e('div', 'font-weight:700;margin-bottom:6px;color:#14532d', 'Conferidos (' + feitos.length + ')' + (termo ? ' · mostrando ' + cV.length : ''))); conferidosEmOrdem(S).filter(casa).forEach(id => colC.append(chip(id, true)));
       foraCx.textContent = S.fora.length ? 'Bipados que NÃO estão na lista (' + S.fora.length + '): ' + S.fora.map(f => f.id ? '#' + f.id : f.cod).join(', ') : '';
     };
-    const marcar = (id, aMao) => { S.conf[id] = { t: Date.now(), m: aMao ? 1 : 0 }; S.ult = id; gravar(S); try { if (window.__centralReg && window.__centralReg.pedido) window.__centralReg.pedido(id, { conf: S.conf[id].t }); } catch (x) {} desenhar(); };
+    const marcar = (id, aMao) => { S.conf[id] = { t: Date.now(), m: aMao ? 1 : 0, seq: proximaSeq(S) }; S.ult = id; gravar(S); try { if (window.__centralReg && window.__centralReg.pedido) window.__centralReg.pedido(id, { conf: S.conf[id].t }); } catch (x) {} desenhar(); };
     const processar = () => {
       const v = inp.value; inp.value = ''; inp.focus();
       const r = interpretar(v, S, brs()); if (!r) return;
@@ -211,7 +218,7 @@ const abrir = () => {
       if (pendBR && !r.br) { try { D() && D().vincular(id, pendBR); } catch (x) {} }
       pendBR = null;
       if (!S.lista.includes(id)) {
-        if (!S.fora.some(f => f.id === id)) { S.fora.push({ id, t: Date.now(), m: r.br ? 0 : 1 }); gravar(S); }
+        if (!S.fora.some(f => f.id === id)) { S.fora.push({ id, t: Date.now(), m: r.br ? 0 : 1, seq: proximaSeq(S) }); gravar(S); }
         bip('err'); pinta('err', 'FORA DA LISTA: o pedido #' + id + ' não está nesta conferência. Separe este pacote e confira.'); desenhar(); return;
       }
       if (S.conf[id]) { bip('rep'); pinta('rep', 'JÁ CONFERIDO: pedido #' + id + ' foi bipado às ' + hora(S.conf[id].t) + '. Pacote repetido?'); return; }
@@ -228,7 +235,7 @@ const abrir = () => {
       novos.forEach(id => {
         S.lista.push(id); S.add[id] = t;
         const f = S.fora.find(x => x.id === id); // bipado antes de entrar na lista: já fica conferido, com a hora em que foi bipado
-        if (f) { S.conf[id] = { t: f.t, m: f.m ? 1 : 0 }; jaBipados++; }
+        if (f) { S.conf[id] = { t: f.t, m: f.m ? 1 : 0, seq: f.seq || 0 }; jaBipados++; }
       });
       S.fora = S.fora.filter(x => !(x.id && S.lista.includes(x.id)));
       const sumiram = S.lista.filter(id => !S.conf[id] && !ids.includes(id));
@@ -275,7 +282,14 @@ const abrir = () => {
     const bLer = btn('Ler de novo (incluir pedidos novos)', lerDeNovo); bLer.title = 'Lê outra vez a aba Despacho ("Esperando Expedição") e inclui os pedidos que entraram depois. O que já foi conferido continua guardado.';
     rod.append(
       bLer,
-      btn('Desfazer o último', () => { if (S.ult && S.conf[S.ult]) { const u = S.ult; delete S.conf[u]; S.ult = null; gravar(S); desenhar(); pinta('inf', 'Desfeito: o pedido #' + u + ' voltou para "Faltam".'); } inp.focus(); }),
+      btn('Desfazer o último', () => {
+        const u = conferidosEmOrdem(S)[0];
+        if (u) {
+          delete S.conf[u]; S.ult = conferidosEmOrdem(S)[0] || null;
+          gravar(S); desenhar(); pinta('inf', 'Desfeito: o pedido #' + u + ' voltou para "Faltam".');
+        } else pinta('inf', 'Nenhum pedido conferido para desfazer.');
+        inp.focus();
+      }),
       btn('Copiar os que faltam', () => { const f = S.lista.filter(id => !S.conf[id]); navigator.clipboard.writeText(f.join('\n')); pinta('inf', f.length + ' pedido(s) que faltam copiados.'); inp.focus(); }),
       btn('Baixar planilha (.xlsx)', planilha, 'pri'),
       btn('Nova conferência', () => { if (confirm('Apagar esta conferência (' + S.lista.filter(x => S.conf[x]).length + ' de ' + S.lista.length + ' conferidos) e começar outra?')) { S = null; gravar(null); telaInicio(); } }, 'per')
