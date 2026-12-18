@@ -10,31 +10,23 @@ const dataHora = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', mont
 const e = (tag, css, txt) => { const x = document.createElement(tag); if (css) x.style.cssText = css; if (txt != null) x.textContent = txt; return x; };
 const D = () => window.__centralConfDados;
 
-let ctx = null;
 // volume da conferência (0 = desligado), guardado neste computador
 const K_VOL = 'hubii_conf_volume';
 const VOLS = [['Alto', 1], ['Médio', 0.55], ['Baixo', 0.25], ['Sem som', 0]];
-const volume = () => { const v = parseFloat(localStorage.getItem(K_VOL)); return isNaN(v) ? 1 : v; };
-// o Chrome deixa o som da página "pausado" até um clique ou tecla: liga (ou religa) a cada uso
-const ligarSom = () => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume(); } catch (x) {} };
+const volume = () => {
+  const v = parseFloat(localStorage.getItem(K_VOL));
+  return VOLS.some(x => x[1] === v) ? v : 1;
+};
 const bip = tipo => {
+  const vol = volume(); if (!vol) return;
+  const aviso = document.getElementById('central-conf-som-aviso');
+  const falhou = () => { if (aviso) aviso.textContent = 'Som indisponível'; };
   try {
-    const vol = volume(); if (!vol) return;
-    ligarSom();
-    const t0 = ctx.currentTime + 0.01;
-    // nota com subida e descida suaves (sem estalo); tipo de onda define o "timbre"
-    const nota = (f, ini, dur, forma, alto, f2) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = forma; o.frequency.setValueAtTime(f, t0 + ini); if (f2) o.frequency.linearRampToValueAtTime(f2, t0 + ini + dur);
-      const pico = alto * vol;
-      g.gain.setValueAtTime(0.0001, t0 + ini); g.gain.exponentialRampToValueAtTime(pico, t0 + ini + 0.012);
-      g.gain.setValueAtTime(pico, t0 + ini + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t0 + ini + dur);
-      o.connect(g); g.connect(ctx.destination); o.start(t0 + ini); o.stop(t0 + ini + dur + 0.02);
-    };
-    if (tipo === 'ok') { nota(1047, 0, 0.12, 'sine', 0.9); nota(1568, 0.1, 0.22, 'sine', 0.9); }            // "plim" (dó-sol, subindo)
-    else if (tipo === 'rep') { nota(660, 0, 0.14, 'triangle', 0.9); nota(660, 0.22, 0.14, 'triangle', 0.9); } // dois toques médios
-    else { nota(196, 0, 0.5, 'sine', 1); nota(392, 0, 0.5, 'sine', 0.25); }                               // um bipe grave e limpo (meio segundo)
-  } catch (x) {}
+    chrome.runtime.sendMessage({ central: 'conferencia-audio', tipo, vol }).then(r => {
+      if (r && r.ok) { if (aviso) aviso.textContent = ''; }
+      else falhou();
+    }, falhou);
+  } catch (x) { falhou(); }
 };
 
 // interpreta o que foi bipado ou digitado
@@ -72,8 +64,9 @@ const abrir = () => {
     const sel = e('select', 'height:28px;border-radius:8px;border:0;padding:0 6px;font:600 12.5px Segoe UI,Arial,sans-serif;color:#1b1740;background:#fff;color-scheme:light');
     VOLS.forEach(([n, v]) => { const o = e('option', 'color:#1b1740;background:#fff', n); o.value = String(v); sel.appendChild(o); });
     sel.value = String(VOLS.find(x => x[1] === volume()) ? volume() : 1);
-    sel.onchange = () => { try { localStorage.setItem(K_VOL, sel.value); } catch (x) {} bip('ok'); sel.blur(); if (inp) inp.focus(); }; // devolve o foco ao campo do bipe (letras do leitor não podem trocar o volume)
-    caixa.appendChild(sel); topo.appendChild(caixa);
+    const avisoSom = e('span', 'font-size:11px;color:#ffdfa0', ''); avisoSom.id = 'central-conf-som-aviso';
+    sel.onchange = () => { avisoSom.textContent = ''; try { localStorage.setItem(K_VOL, sel.value); } catch (x) {} bip('ok'); sel.blur(); if (inp) inp.focus(); }; // devolve o foco ao campo do bipe (letras do leitor não podem trocar o volume)
+    caixa.append(avisoSom, sel); topo.appendChild(caixa);
   }
   topo.appendChild(fecha);
   const corpo = e('div', 'padding:14px 18px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:12px');
@@ -85,7 +78,6 @@ const abrir = () => {
   let inp = null;
   const teclado = ev => { if (!inp || !document.body.contains(inp)) return; const t = ev.target; if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t !== inp))) return; if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey && document.activeElement !== inp) inp.focus(); };
   document.addEventListener('keydown', teclado, true);
-  fundo.addEventListener('pointerdown', ligarSom, true); fundo.addEventListener('keydown', ligarSom, true);
 
   // ---------- tela 1: escolher a lista
   const telaInicio = aviso => {

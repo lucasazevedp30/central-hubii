@@ -331,3 +331,48 @@ const recarregarExtensao = async () => {
     setTimeout(() => (r.abas || []).forEach(id => chrome.tabs.reload(id).catch(() => {})), 1500);
   } catch (e) {}
 })();
+
+
+// Conferência: os bipes saem de um documento da extensão, mesmo com o Hubii silenciado.
+const AUDIO_URL = 'conferencia-audio.html';
+let criandoAudio;
+let filaAudio = Promise.resolve();
+async function prepararAudio() {
+  if (criandoAudio) return criandoAudio;
+  criandoAudio = (async () => {
+    const url = chrome.runtime.getURL(AUDIO_URL);
+    const abertos = chrome.runtime.getContexts
+      ? await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [url] })
+      : (await clients.matchAll()).filter(c => c.url === url);
+    if (!abertos.length) await chrome.offscreen.createDocument({
+      url: AUDIO_URL,
+      reasons: ['AUDIO_PLAYBACK'],
+      justification: 'Reproduzir avisos da conferência independentemente do áudio do Hubii.'
+    });
+  })();
+  try { await criandoAudio; } finally { criandoAudio = null; }
+}
+async function somConferencia(m) {
+  const aviso = { central: 'conferencia-audio-offscreen', tipo: m.tipo, vol: m.vol };
+  await prepararAudio();
+  try {
+    return await chrome.runtime.sendMessage(aviso);
+  } catch (e) {
+    // O Chrome fecha o documento após 30 segundos sem áudio. Pode ter fechado
+    // entre a verificação e o envio; repetir só se não havia receptor.
+    if (!String(e.message).includes('Receiving end does not exist')) throw e;
+    await prepararAudio();
+    return await chrome.runtime.sendMessage(aviso);
+  }
+}
+chrome.runtime.onMessage.addListener((m, sender, responder) => {
+  if (!m || m.central !== 'conferencia-audio') return;
+  if (!sender.tab || sender.frameId !== 0 || sender.origin !== 'https://hub.hubii.co' ||
+      !['ok', 'rep', 'err'].includes(m.tipo) || ![1, 0.55, 0.25].includes(m.vol)) {
+    responder({ ok: false }); return;
+  }
+  const tarefa = filaAudio.then(() => somConferencia(m));
+  filaAudio = tarefa.catch(() => {});
+  tarefa.then(r => responder(r || { ok: false }), () => responder({ ok: false }));
+  return true;
+});
