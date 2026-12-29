@@ -17,6 +17,10 @@ const MODOS = {
   etiquetas: { chave: 'etiquetas', titulo: 'Imprimir Etiquetas', status: 'esperando expedicao', marcar: 'esperando expedicao', desmarcar: 'esperando nfe do hub', rotulo: 'Esperando Expedição' }
 };
 
+// Só a impressão aceita o estágio anterior. Conferência e leitura de BR continuam em Expedição.
+const IMPRESSAO_ETIQUETAS = { ...MODOS.etiquetas, doisStatus: true,
+  rotulo: 'Esperando Expedição ou Etiqueta Disponível Hub não baixou' };
+
 /* ---------- utilitários ---------- */
 // relógio em Worker: o Chrome não atrasa os temporizadores quando a aba fica em segundo plano
 let relogio = null, seqRel = 0; const espRel = {};
@@ -93,7 +97,7 @@ const MS14 = 14 * 86400000;
 const recente = x => { if (x.t) return Date.now() - x.t < 72 * 3600000; const m = String(x.dia || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return !!m && Date.now() - new Date(+m[3], +m[2] - 1, +m[1]).getTime() < 4 * 86400000; };
 const filaLer = () => lerJson(K_FILA, []).filter(recente);
 const histLer = () => lerJson(K_HIST, []).filter(x => x.t && Date.now() - x.t < MS14);
-const histSet = () => new Set(histLer().map(x => x.id));
+const histSet = () => new Set(histLer().map(x => String(x.id)));
 const fatLer = () => { const r = lerJson(K_FAT, {}); for (const k in r) if (Date.now() - r[k] > 3600000) delete r[k]; return r; };
 const HOJE = () => new Date().toLocaleDateString('pt-BR');
 // ---------- rodada em andamento (para continuar de onde parou se o Hubii deslogar ou a página recarregar)
@@ -176,8 +180,14 @@ window.__centralDiag = () => {
   const p = pagInfo();
   return { tabela: !!regiaoTabela(), linhas: l.length, status: st, pag: p ? txt(p).replace(/\s+/g, ' ').slice(0, 60) : null, aba: !!abaDespacho(), badge: badgeDespacho(), detalhe: !!estaNoDetalhe(), ocupado: !!ocupado, fila: filaLer().length, hist: histLer().length, fat: Object.keys(fatLer()).length };
 };
-const lerLista = () => TODOS ? linhasBrutas() : linhasBrutas().filter(p => p.status.includes(MODO.status));
-const listaOk = () => { const l = linhasBrutas(); return l.length > 0 && l.every(p => p.status.includes(MODO.status)); };
+const lerLista = () => TODOS ? linhasBrutas() : linhasBrutas().filter(statusDaRotina);
+// Nomes normalizados da tela e do servidor. A forma curta já é usada no painel de prazo.
+const statusEtiqueta = ['esperando expedicao', 'etiqueta disponivel hub nao baixou',
+  'etiqueta hub disponivel nao baixou', 'etiqueta hub nao baixou'];
+const statusDaRotina = p => MODO.doisStatus
+  ? statusEtiqueta.some(st => (' ' + p.status + ' ').includes(' ' + st + ' '))
+  : p.status.includes(MODO.status);
+const listaOk = () => { const l = linhasBrutas(); return l.length > 0 && l.every(statusDaRotina); };
 const pagInfo = () => [...document.querySelectorAll('body *')].find(e => e.children.length === 0 && vis(e) && !e.closest('#central-hubii-raiz') && /mostrando\s+\d+\s+a\s+\d+/i.test(txt(e)));
 const totalNaTela = () => { const m = pagInfo(); const x = m && txt(m).match(/de\s+(\d+)\s+pedidos/i); return x ? parseInt(x[1], 10) : null; };
 const pagControles = () => {
@@ -206,6 +216,37 @@ const prepararTela = async (aceitaMista = false) => {
   const ab = abaDespacho();
   const podeLerDespacho = () => aceitaMista && ab && abaAtiva(ab) && linhasBrutas().length > 0;
   if (ab && !abaAtiva(ab)) { ab.click(); await sleep(2500); }
+  // Uma primeira página só de Expedição pode esconder o outro status em um filtro anterior.
+  if (MODO.doisStatus) {
+    if (!ab) return false;
+    if (campoBuscaH()?.value) { limparBusca(); await sleep(1500); }
+    const fb = botaoFiltros();
+    if (fb) {
+      const cabecalho = folhas => folhas.find(e => nt(txt(e)) === 'status do pedido');
+      if (!todasFolhas().some(e => nt(txt(e)).includes('configure os filtros'))) {
+        fb.click(); await sleep(900);
+      }
+      // Limpar apenas status marcados no painel. A cada clique o Hubii pode recriar os controles.
+      const nomes = new Set([...statusEtiqueta, 'esperando nfe do hub', 'aguardando adensamento',
+        'aguardando etiqueta da transportadora', 'aguardando andamento', 'esperando etiqueta da transportadora', 'aguardando resposta']);
+      if (await esperar(() => cabecalho(todasFolhas()), 6)) {
+        while (nomes.size) {
+          const folhas = todasFolhas(), cab = cabecalho(folhas); if (!cab) break;
+          const opcao = folhas.find(e => {
+            if (!nomes.has(nt(txt(e))) || marcado(e) !== true) return false;
+            let grupo = e.parentElement;
+            while (grupo && !grupo.contains(cab)) grupo = grupo.parentElement;
+            return grupo && grupo !== document.body && !grupo.contains(fb);
+          });
+          if (!opcao) break;
+          nomes.delete(nt(txt(opcao)));
+          clicavelPai(opcao).click(); await sleep(1000);
+        }
+      }
+      (botaoFiltros() || fb).click(); await sleep(1800);
+    }
+    return !!abaDespacho() && !deslogadoHubii();
+  }
   if (listaOk()) return true;
   const fb = botaoFiltros();
   if (!fb) return podeLerDespacho();
@@ -261,7 +302,7 @@ const varrerPaginas = async () => {
   const ids = []; ignoradasStatus = [];
   await percorrer(() => {
     lerLista().forEach(p => { if (!ids.includes(p.id)) ids.push(p.id); });
-    if (!TODOS && MODO.status) linhasBrutas().forEach(p => { if (!p.status.includes(MODO.status) && !ignoradasStatus.includes(p.id)) ignoradasStatus.push(p.id); });
+    if (!TODOS && MODO.status) linhasBrutas().forEach(p => { if (!statusDaRotina(p) && !ignoradasStatus.includes(p.id)) ignoradasStatus.push(p.id); });
     return null;
   });
   if (pagControles().length >= 2) await paraPrimeira();
@@ -341,6 +382,7 @@ let usouApi = null;
 let achadosNaBusca = [];   // pedidos da memória achados só pela busca (o Hubii escondia das páginas)   // resultado da última leitura (para o aviso na conferência)
 // lista de pedidos: primeiro pelo servidor; se não der, lê a tela página por página
 async function lerPedidosDoStatus() {
+  if (MODO.doisStatus) return lerPedidosParaEtiquetas();
   const rotulo = MODO.marcar === 'esperando expedicao' ? 'Esperando Expedição' : 'Esperando NFe do Hub';
   const r = await lerApi(rotulo);
   const esperado = totalNaTela();
@@ -664,105 +706,169 @@ async function executarDescritivos(ids, info) {
 }
 
 /* ---------- Etiquetas ---------- */
-// pedidos que têm descritivo na memória (72 h), nunca tiveram etiqueta impressa pela Central e não estão em "Esperando Expedição"
+// Uma única leitura completa evita juntar duas listas tiradas antes e depois da mudança de status.
+async function lerPedidosParaEtiquetas() {
+  ignoradasStatus = [];
+  const geral = await lerApi(null);
+  const totalTela = totalNaTela();
+  if (geral.ok && (totalTela == null || geral.total >= totalTela) && geral.ids.every(id => nt(geral.mapa[id]))) {
+    const ids = geral.ids.filter(id => statusEtiqueta.includes(nt(geral.mapa[id])));
+    if (lerLista().every(p => ids.includes(p.id))) {
+      usouApi = { ...geral, ids, total: ids.length };
+      log('Despacho: ' + ids.length + ' pedido(s) nos dois status de etiqueta. Vou conferir o botão em cada pedido selecionado.');
+      return { ids, total: ids.length };
+    }
+  }
+  usouApi = { ok: false, motivo: geral.motivo || 'não consegui confirmar o total por status' };
+  log('Lendo os dois status de etiqueta na tela, página por página.');
+  const ids = await varrerPaginas();
+  const total = totalNaTela() ?? totalTela;
+  const completa = !geral.ok && total != null && ids.length + ignoradasStatus.length === total &&
+    !ids.some(id => ignoradasStatus.includes(id)) && (geral.totalInformado == null || geral.totalInformado === total);
+  return { ids, total: completa ? ids.length : null, limiteBusca: total };
+}
+// pedidos da memória de descritivos (72 h) sem etiqueta impressa e fora dos dois status
 // (impressos à mão, cancelados, em outro status...). Mostra o status real quando o servidor do Hubii respondeu.
 function avisoNaoApareceu(d) {
   const l = d.naoApareceu || []; if (!l.length) return '';
   const st = d.statusNao;
   const nome = id => '#' + id + ' (' + (st ? (st[id] || 'fora da aba Despacho') : 'status não lido') + ')';
   const nfe = st && l.some(id => /nfe/i.test(nt(st[id] || '')));
-  return 'Na memória dos descritivos, sem etiqueta impressa pela Central, mas fora de "Esperando Expedição": ' + l.length + ' - ' + l.slice(0, 6).map(nome).join(', ') + (l.length > 6 ? '...' : '') + '. Podem ter sido impressos à mão, cancelados ou estar em outro status; não entram nesta lista.' + (nfe ? ' Os que estão aguardando a NFe: quando liberarem, rode de novo.' : '');
+  return 'Na memória dos descritivos, sem etiqueta impressa pela Central, mas fora da lista dos dois status de etiqueta: ' + l.length + ' - ' + l.slice(0, 6).map(nome).join(', ') + (l.length > 6 ? '...' : '') + '. Podem ter sido impressos à mão, cancelados ou estar em outro status; não entram nesta lista.' + (nfe ? ' Os que estão aguardando a NFe: quando liberarem, rode de novo.' : '');
 }
-async function levantarEtiquetas(reimprimir) {
+async function levantarEtiquetas() {
   const lp = await lerPedidosDoStatus(); const tela = lp.ids;
   const total = lp.total;
-  const fila = filaLer(); const filaIds = fila.map(x => x.id); const hs = histSet();
+  const fila = filaLer(); const filaIds = [...new Set(fila.map(x => String(x.id)))]; const hs = histSet();
   // sem a lista do servidor: os pedidos da memória que não apareceram nas páginas são procurados um a um pela busca
-  await completarPelaBusca(tela, filaIds.filter(id => !hs.has(id)), total);
+  await completarPelaBusca(tela, filaIds.filter(id => !hs.has(id)), total ?? lp.limiteBusca);
   const noFila = filaIds.filter(id => tela.includes(id));
   const fora = tela.filter(id => !filaIds.includes(id));
-  const horaDe = id => { const x = fila.find(f => f.id === id); return x && x.t ? hora(x.t) : '?'; };
-  const itens = noFila.map(id => hs.has(id)
-    ? { id, nota: 'na memória (descritivo ' + horaDe(id) + ') · JÁ IMPRESSA', estado: 'cinza', marcado: false }
-    : { id, nota: 'na memória (descritivo ' + horaDe(id) + ') · falta imprimir', estado: 'ok', marcado: true });
-  fora.forEach(id => itens.push({ id, nota: 'FORA da memória dos descritivos (ex.: impresso à mão): só imprime se você marcar', estado: 'fora', marcado: false }));
+  const horaDe = id => { const x = fila.find(f => String(f.id) === id); return x && x.t ? hora(x.t) : '?'; };
+  const mapa = usouApi && usouApi.ok ? usouApi.mapa : null;
+  const itens = noFila.concat(fora).map(id => {
+    const origem = filaIds.includes(id) ? 'descritivo ' + horaDe(id) : 'fora da memória dos descritivos';
+    if (hs.has(id)) return { id, nota: origem + ' · JÁ IMPRESSA', estado: 'cinza', marcado: false, desabilitado: true };
+    const st = mapa ? ' · ' + mapa[id] : '';
+    if (!filaIds.includes(id)) return { id, nota: origem + st + ' · só imprime se você marcar', estado: 'fora', marcado: false };
+    return { id, nota: origem + st + ' · falta imprimir', estado: 'ok', marcado: true };
+  });
   const naoApareceu = filaIds.filter(id => !tela.includes(id) && !hs.has(id));
-  // status real dos que não estão em Esperando Expedição (todos os status da aba Despacho, uma leitura só)
-  let statusNao = null;
-  if (naoApareceu.length && usouApi && usouApi.ok) { try { const t = await lerApi(null); if (t.ok) statusNao = t.mapa; } catch (e) {} }
-  return { tela: tela.length, totalTela: total, itens, memoria: fila.length, naoApareceu, statusNao };
+  return { tela: tela.length, totalTela: total, itens, memoria: filaIds.length, naoApareceu, statusNao: mapa };
 }
 async function rodarEtiquetas() {
-  MODO = MODOS.etiquetas;
-  caixaProgresso('Etiquetas: preparando a tela'); log('Preparando a tela: aba Despacho, filtro "Esperando Expedição"...');
+  MODO = IMPRESSAO_ETIQUETAS;
+  caixaProgresso('Etiquetas: preparando a tela'); log('Procurando os dois status de etiqueta em Despacho...');
   if (estaNoDetalhe()) { botao('voltar').click(); await esperar(() => !estaNoDetalhe(), 15); }
-  if (!await prepararTela(true)) { fimCaixa('Não consegui deixar a tela em DESPACHO com o filtro "Esperando Expedição". Aplique à mão (Despacho > Filtros) e clique de novo em Etiquetas. Nada foi impresso.'); return; }
+  if (!await prepararTela(true)) { fimCaixa('Abra a aba Despacho, limpe os filtros de status e clique de novo em Etiquetas. Nada foi impresso.'); return; }
   await esperar(() => linhasBrutas().length > 0, 20); await sleep(800);
   log('Lendo todas as páginas da lista...');
   const dados = await levantarEtiquetas();
-  if (!dados.itens.length) { fimCaixa('Não li nenhum pedido em "Esperando Expedição". Nada a fazer.'); return; }
+  if (!dados.itens.length) { fimCaixa('Não encontrei pedidos em nenhum dos dois status de etiqueta. Confira os filtros de Despacho. ' + avisoNaoApareceu(dados)); return; }
   const infosDe = d => {
     const i = [fonteLista()];
     if (achadosNaBusca.length) i.push('Achados pela busca do Hubii (estavam escondidos das páginas): ' + achadosNaBusca.length + ' pedido(s). Eles entram na ordem normal dos descritivos.');
     i.push('Memória dos descritivos: ' + d.memoria + ' pedido(s) gravados nas últimas 72h.');
     if (!d.memoria) i.push('ATENÇÃO: não há memória de descritivos. Nenhum pedido está marcado; marque à mão os que quiser imprimir.');
-    if (ignoradasStatus.length) i.push('Linhas da tela que eu NÃO reconheci como "Esperando Expedição" (ficaram de fora): ' + ignoradasStatus.length + ' (' + ignoradasStatus.slice(0, 6).map(x => '#' + x).join(', ') + (ignoradasStatus.length > 6 ? '...' : '') + '). Se elas estão em Esperando Expedição no Hubii, me mande um print de uma dessas linhas.');
+    if (ignoradasStatus.length) i.push(ignoradasStatus.length + ' pedido(s) de outros status ficaram fora da impressão.');
     { const a = avisoNaoApareceu(d); if (a) i.push(a); }
     return i;
   };
   limparRaiz('ch-caixa');
   const cfg = {
     titulo: 'Etiquetas: conferir antes de imprimir', rotulo: MODO.rotulo,
-    subtitulo: 'Nada foi impresso ainda. A ordem abaixo é a dos descritivos. Desmarque o que não quiser e confirme; as etiquetas saem na ' + impEtq() + ', uma por vez.',
+    subtitulo: 'As etiquetas saem na ' + impEtq() + ', na ordem dos descritivos. Se o botão não liberar em até ' + ESPERA_MIN + ' minutos, a Central pausa nesse pedido.',
     tela: dados.tela, totalTela: dados.totalTela, itens: dados.itens, infos: infosDe(dados),
-    permiteAdicionar: true, notaAdicionado: 'adicionado por você (precisa estar em Esperando Expedição)',
+    permiteAdicionar: true, notaAdicionado: 'adicionado por você (a Central vai verificar o status e o botão)',
     verbo: n => 'Confirmar e imprimir ' + n + ' etiqueta(s)', aviso: etqDireto() ? 'As etiquetas vão direto para a ' + impEtq() + ' (sem ajudante).' : 'Confirme que a Argox é a impressora padrão e que o ajudante do PowerShell está aberto.',
     reler: async () => { try { const d = await levantarEtiquetas(); cfg.infos.length = 0; infosDe(d).forEach(x => cfg.infos.push(x)); return d; } catch (e) { return null; } }
   };
   const r = await janelaLista(cfg);
   if (!r) { lancador(); return; }
-  await executarEtiquetas(r.ids, { evit: dados.itens.filter(i => i.estado === 'cinza').length });
+  await executarEtiquetas(r.ids, { evit: r.itens.filter(i => i.estado === 'cinza').length });
+}
+
+// A linha indica um candidato. A autorização para clicar vem do botão do pedido aberto.
+function botaoEtiquetaLiberado(id) {
+  if (parar || document.hidden || idAtual() !== id || !botao('voltar')) return null;
+  return [...document.querySelectorAll('button')].find(b => {
+    if (!/^imprimir etiquetas?( |$)/.test(nt(txt(b))) || !vis(b) || b.disabled ||
+        b.closest('#central-hubii-raiz, [inert], [aria-disabled="true"], [aria-busy="true"], [hidden]') ||
+        b.matches(':disabled, [data-disabled="true"], [data-loading="true"]')) return false;
+    const css = getComputedStyle(b);
+    return css.visibility === 'visible' && css.pointerEvents !== 'none' && css.opacity !== '0';
+  });
+}
+async function aguardarEtiqueta(id) {
+  const disponivel = () => parar || botaoEtiquetaLiberado(id);
+  if (disponivel()) return;
+  log('#' + id + ': aguardando o Hubii liberar o botão "Imprimir etiqueta"...');
+  const limite = Date.now() + ESPERA_MIN * 60000;
+  if (await esperar(disponivel, 15, true)) return;
+  // O detalhe nem sempre se atualiza sozinho. Reabrir uma única vez, ANTES de qualquer clique de impressão.
+  if (!parar && idAtual() === id && estaNoDetalhe() && !document.hidden && !disponivel()) {
+    log('#' + id + ': reabrindo o pedido para conferir se a etiqueta foi liberada.');
+    botao('voltar').click();
+    if (!await esperar(() => !estaNoDetalhe(), 12, true) || parar) return;
+    await sleep(1500);
+    const alvo = await acharPedido(id);
+    if (!alvo || parar || !await abrirPedido(id, alvo)) return;
+    await sleep(1500);
+  }
+  await esperar(disponivel, Math.max(0, (limite - Date.now()) / 1000), true);
 }
 
 // imprime as etiquetas de uma lista já confirmada, em ordem (também usado para continuar de onde parou)
 async function executarEtiquetas(ids, info) {
-  MODO = MODOS.etiquetas;
+  MODO = IMPRESSAO_ETIQUETAS;
+  ids = [...new Set(ids.map(String))];
   rodando = true; parar = false; caixaProgresso('Etiquetas: imprimindo em ordem');
-  const T0 = Date.now(); const evit = (info && info.evit) || 0;
-  const feitos = [];
+  const T0 = Date.now(); let evit = (info && info.evit) || 0;
+  const feitos = [], jaImpressas = [];
   const rod = (info && info.rodada) || { modo: 'etiquetas', ids: ids.slice(), feitos: [], pulados: [], meio: null, t0: T0 };
   const marcarImpressa = id => { const hh = histLer(); hh.push({ id, dia: HOJE(), t: Date.now(), hora: new Date().toLocaleTimeString('pt-BR') }); gravar(K_HIST, hh); };
   rodadaGravar(rod);
-  let erroFatal = false;
+  let erroFatal = false, motivoPausa = '';
+  const jaSaiu = id => {
+    if (!histSet().has(id)) return false;
+    jaImpressas.push(id); evit++;
+    if (!rod.feitos.includes(id)) rod.feitos.push(id);
+    rodadaGravar(rod);
+    log('#' + id + ': já consta no histórico de etiquetas. Não vou repetir.');
+    return true;
+  };
   try {
     for (let i = 0; i < ids.length && !parar; i++) {
       const id = ids[i];
+      if (jaSaiu(id)) continue;
       if (!await aguardarLoginHubii()) { log('O Hubii continua deslogado. Parei; ao entrar de novo, use "Continuar de onde parou".'); erroFatal = true; break; }
       prog(feitos.length, ids.length, '#' + id, 'Etiquetas: imprimindo em ordem');
       log('Procurando #' + id + '...');
       const alvo = await acharPedido(id);
-      if (!alvo) { log('#' + id + ' (próximo da ordem) não está na lista nem na busca do Hubii. Parei para manter a ordem.'); erroFatal = true; break; }
-            if (!await abrirPedido(id, alvo)) { log('Não consegui abrir #' + id + '. Parando.'); erroFatal = true; break; }
+      if (!alvo) { motivoPausa = '#' + id + ' não apareceu nos dois status de etiqueta. Confira os filtros de Despacho.'; erroFatal = true; break; }
+      if (!await abrirPedido(id, alvo)) { motivoPausa = 'Não consegui abrir #' + id + '.'; erroFatal = true; break; }
       await sleep(1500);
-      const et = await esperar(() => { const b = botao('imprimir etiqueta'); return b && !b.disabled ? b : null; }, ESPERA_MIN * 60);
-      if (!et) { log('#' + id + ': botão "Imprimir etiqueta" não liberou em ' + ESPERA_MIN + ' min. Parei para manter a ordem.'); erroFatal = true; break; }
+      if (etqDireto()) await lerSis();
+      await aguardarEtiqueta(id);
+      if (parar) { erroFatal = true; motivoPausa = 'Pausa antes de imprimir #' + id + '. A fila ficou guardada.'; break; }
+      const et = botaoEtiquetaLiberado(id);
+      if (!et) {
+        motivoPausa = 'Não confirmei o botão "Imprimir etiqueta" liberado no pedido #' + id + '. A fila ficou guardada. Quando liberar, recarregue a página e clique em "Continuar de onde parou".';
+        erroFatal = true; break;
+      }
+      if (jaSaiu(id)) {
+        botao('voltar').click(); await esperar(() => !estaNoDetalhe(), 15); await sleep(1500);
+        continue;
+      }
       rod.meio = id; rodadaGravar(rod);
       if (etqDireto()) {
         // Linux: o PDF da etiqueta vai direto para a impressora; só marca como impressa se o CUPS aceitou
-        await lerSis();
         document.documentElement.dataset.centralEtqPdf = '1';
         const desde = Date.now();
-        let pp = esperarPdf(20);
+        const pp = esperarPdf(60);
         et.click(); log('#' + id + ': cliquei em "Imprimir etiqueta"; aguardando o PDF...');
-        let d = await pp;
-        for (let t = 2; !d && t <= 3; t++) {
-          log('#' + id + ': o PDF da etiqueta não chegou; clicando de novo (tentativa ' + t + ' de 3)...');
-          const b2 = botao('imprimir etiqueta'); if (!b2) break;
-          pp = esperarPdf(20);
-          ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(tp => b2.dispatchEvent(new MouseEvent(tp, { bubbles: true, cancelable: true, view: window })));
-          d = await pp;
-        }
-        if (!d) { log('#' + id + ': o PDF da etiqueta não chegou depois de 3 cliques (pop-up bloqueado?). Não marquei como impressa.'); erroFatal = true; break; }
+        const d = await pp;
+        if (!d) { motivoPausa = '#' + id + ': o PDF não chegou. Confira os pop-ups do Hubii antes de retomar.'; erroFatal = true; break; }
         if (d.peds && d.peds.length && !d.peds.map(String).includes(String(id))) { log('#' + id + ': o PDF que abriu é de outro pedido (' + d.peds.join(', ') + '). Não imprimi; parei para manter a ordem.'); erroFatal = true; break; }
         const ri = await imprimirPdfDireto(id, d, desde);
         if (!ri || !ri.ok) { log('#' + id + ': não consegui imprimir a etiqueta: ' + ((ri && ri.msg) || 'erro') + ' Não marquei como impressa.'); erroFatal = true; break; }
@@ -770,14 +876,9 @@ async function executarEtiquetas(ids, info) {
         await esperar(() => document.visibilityState === 'visible', 20, true);
       } else {
         et.click(); log('#' + id + ': cliquei em "Imprimir etiqueta"; aguardando a aba abrir...');
-        let abriu = await esperar(() => document.visibilityState === 'hidden', 10, true);
-        for (let t = 2; !abriu && t <= 3; t++) {
-          log('#' + id + ': a aba da etiqueta não abriu; clicando de novo (tentativa ' + t + ' de 3)...');
-          const b2 = botao('imprimir etiqueta'); if (!b2) break;
-          ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(tp => b2.dispatchEvent(new MouseEvent(tp, { bubbles: true, cancelable: true, view: window })));
-          abriu = await esperar(() => document.visibilityState === 'hidden', 10, true);
-        }
-        if (!abriu) { log('#' + id + ': a aba da etiqueta NÃO abriu depois de 3 cliques (provável pop-up bloqueado). Não marquei como impressa. Libere pop-ups para hub.hubii.co.'); erroFatal = true; break; }
+        // Um pop-up atrasado pode imprimir em dobro. Na dúvida, guardar o pedido para revisão.
+        const abriu = await esperar(() => document.visibilityState === 'hidden', 30, true);
+        if (!abriu) { motivoPausa = '#' + id + ': não confirmei a abertura da etiqueta. Confira a impressão e os pop-ups antes de retomar.'; erroFatal = true; break; }
         if (!await esperar(() => document.visibilityState === 'visible', ESPERA_ABA_SEG, true)) { log('#' + id + ': a aba da etiqueta não foi fechada em ' + ESPERA_ABA_SEG + 's. Não marquei como impressa; confira a impressão e o ajudante.'); erroFatal = true; break; }
       }
       marcarImpressa(id); feitos.push(id); rod.feitos.push(id); rod.meio = null; rodadaGravar(rod); regPed(id, { etq: Date.now(), itens: lerItensTela() }); prog(feitos.length, ids.length, '#' + id);
@@ -789,12 +890,13 @@ async function executarEtiquetas(ids, info) {
   } catch (e) { console.error(e); log('Erro inesperado: ' + e.message); erroFatal = true; }
   rodando = false; limparBusca(); delete document.documentElement.dataset.centralEtqPdf;
   const dTot = Date.now() - T0;
-  if (feitos.length) reg('etiquetas', T0, { n: feitos.length, pul: 0, evit, parado: parar || ids.length > feitos.length });
-  const faltam = ids.filter(x => !feitos.includes(x));
-  const rel = 'Etiquetas impressas (' + feitos.length + '), em ordem: ' + feitos.join(' ') + (faltam.length ? '\nNão impressas desta rodada: ' + faltam.join(' ') : '');
-  const completo = !parar && feitos.length >= ids.length;
+  const faltam = ids.filter(x => !feitos.includes(x) && !jaImpressas.includes(x));
+  if (feitos.length) reg('etiquetas', T0, { n: feitos.length, pul: 0, evit, parado: parar || faltam.length > 0 });
+  const rel = 'Etiquetas impressas (' + feitos.length + '), em ordem: ' + feitos.join(' ') + (jaImpressas.length ? '\nJá estavam no histórico: ' + jaImpressas.join(' ') : '') + (faltam.length ? '\nNão impressas desta rodada: ' + faltam.join(' ') : '');
+  const completo = !parar && !faltam.length;
   if (completo || (parar && !erroFatal)) rodadaFim();
-  fimCaixa((completo ? 'Concluído: ' : 'Parou: ') + feitos.length + ' etiqueta(s) confirmada(s)' + (feitos.length ? ' (de #' + feitos[0] + ' a #' + feitos[feitos.length - 1] + ')' : '') + (faltam.length ? '. Faltaram ' + faltam.length + ' da seleção.' : '.') + ' ' + (etqDireto() ? '' : 'Ao terminar, feche a janela do ajudante: a MP-4200 volta a ser a impressora padrão. ') + 'Tempo: ' + durTxt(dTot) + (feitos.length ? ' (média de ' + durTxt(dTot / feitos.length) + ' por etiqueta)' : '') + '.', rel, { estado: completo ? 'ok' : 'parou', stats: [['Tempo total', durTxt(dTot)], ['Média por etiqueta', feitos.length ? durTxt(dTot / feitos.length) : '-'], ['Repetições evitadas', String(evit)]] });
+  if (motivoPausa) log(motivoPausa);
+  fimCaixa((motivoPausa ? motivoPausa + ' ' : '') + (completo ? 'Concluído: ' : 'Parou: ') + feitos.length + ' etiqueta(s) confirmada(s)' + (feitos.length ? ' (de #' + feitos[0] + ' a #' + feitos[feitos.length - 1] + ')' : '') + (faltam.length ? '. Faltaram ' + faltam.length + ' da seleção.' : '.') + ' ' + (etqDireto() ? '' : 'Ao terminar, feche a janela do ajudante: a MP-4200 volta a ser a impressora padrão. ') + 'Tempo: ' + durTxt(dTot) + (feitos.length ? ' (média de ' + durTxt(dTot / feitos.length) + ' por etiqueta)' : '') + '.', rel, { estado: completo ? 'ok' : 'parou', stats: [['Tempo total', durTxt(dTot)], ['Média por etiqueta', feitos.length ? durTxt(dTot / feitos.length) : '-'], ['Repetições evitadas', String(evit)]] });
 }
 
 
@@ -1044,7 +1146,7 @@ async function calcularPrazo() {
   const c = { t: agora, total: r.ids.length, aFaturar: 0, aEtiquetar: 0, atrasados: 0, depois: 0, semPrazo: 0, aguardando: 0, prazoTs: null };
   r.ids.forEach(id => {
     const x = r.info[id] || {}; const st = nt(r.mapa[id] || ''); const sla = slaMs(x.sla);
-    const faturar = st.includes('esperando nfe'); const etiquetar = (st.includes('esperando expedicao') || st.includes('etiqueta hub nao baixou')) && !hs.has(id);
+    const faturar = st.includes('esperando nfe'); const etiquetar = statusEtiqueta.includes(st) && !hs.has(id);
     if (!faturar && !etiquetar) { if (st.includes('aguardando andamento') || st.includes('esperando etiqueta da transportadora')) c.aguardando++; return; }
     const atrasado = x.late === 1 || x.late === true || x.late === '1' || (!isNaN(sla) && sla < agora);
     if (isNaN(sla)) c.semPrazo++;
@@ -1153,7 +1255,7 @@ async function imprimirSoDescritivo(id) {
 }
 async function continuarRodada(r, refazerMeio) {
   const desc = r.modo === 'descritivos';
-  MODO = desc ? MODOS.descritivos : MODOS.etiquetas;
+  MODO = desc ? MODOS.descritivos : IMPRESSAO_ETIQUETAS;
   caixaProgresso(desc ? 'Descritivos: continuando de onde parou' : 'Etiquetas: continuando de onde parou');
   log('Preparando a tela para continuar...');
   if (estaNoDetalhe()) { botao('voltar').click(); await esperar(() => !estaNoDetalhe(), 15); }

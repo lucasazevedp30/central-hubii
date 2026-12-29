@@ -1,6 +1,15 @@
 {
  "versoes": [
   {
+   "v": "2.28.7",
+   "data": "29/12/2026",
+   "itens": [
+    "Imprimir etiquetas agora reúne “Esperando Expedição” e “Etiqueta Disponível Hub não baixou” na mesma ordem dos descritivos. Pedidos já impressos pela Central ficam protegidos contra repetição.",
+    "A Central confere o botão de cada pedido. Se continuar bloqueado após 15 segundos, reabre o pedido uma vez. Após 2 minutos sem liberação, guarda a fila para continuar de onde parou.",
+    "Se a abertura da etiqueta ficar sem confirmação, confira a impressão antes de retomar. A Central evita clicar de novo automaticamente."
+   ]
+  },
+  {
    "v": "2.28.6",
    "data": "18/12/2026",
    "itens": [
