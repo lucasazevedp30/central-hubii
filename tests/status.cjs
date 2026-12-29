@@ -21,6 +21,7 @@ const ctx = {
 require('node:vm').runInNewContext(
   trecho('const lerLista =','const pagInfo =') + trecho('const prepararTela =','const primeiroDaLista') +
   trecho('let ignoradasStatus =','const naLista =') + trecho('async function lerApi(','async function acharPedido(') +
+  trecho('async function lerPedidosParaEtiquetas()', 'function avisoNaoApareceu') +
   'globalThis.preparar = prepararTela;',ctx);
 (async()=>{
   for (const alvo of [nfe,exp]) for (const quantidade of [30,350]) for (semApi of [false,true]) {
@@ -35,5 +36,16 @@ require('node:vm').runInNewContext(
     assert.equal(r.total,quantidade);
     assert.deepEqual([...r.ids],pedidos.filter(o=>o.delivery_status_str===alvo).map(o=>o.order_id));
   }
-  console.log('OK: 8 cenários com 400 pedidos, cinco status, com e sem API.');
+  for (semApi of [false,true]) for (const inverter of [false,true]) {
+    pagina=0;
+    pedidos=Array.from({length:400},(_,i)=>({order_id:String(1000000+i),
+      delivery_status_str:i<120 ? exp : i<250 ? nfe : i<370 ? 'Etiqueta Disponível Hub não baixou' : outros[i%3]}));
+    if(inverter) pedidos.reverse();
+    ctx.MODO={status:nt(exp),marcar:nt(exp),doisStatus:true};
+    const r=await ctx.lerPedidosDoStatus();
+    const alvo=pedidos.filter(o=>[exp,'Etiqueta Disponível Hub não baixou',outros[2]].includes(o.delivery_status_str));
+    assert.equal(r.total,250);
+    assert.deepEqual([...r.ids],alvo.map(o=>o.order_id));
+  }
+  console.log('OK: 12 cenários com 400 pedidos, filtros simples e impressão em dois status, com e sem API.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

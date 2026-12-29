@@ -191,9 +191,13 @@ extensão (apaga os dados); recarregar sempre da mesma pasta.
   exige total confirmado. Na colagem da tabela, usar apenas os links de pedido do Hubii. Teste local de paginação
   em `node tests/paginacao.cjs`. Validar na loja.
 - Despacho com status misturados (teste `node tests/status.cjs`): a primeira página não determina o filtro.
-  Descritivos usam Esperando NFe do Hub. Etiquetas e leitura automática para conferência usam Esperando Expedição.
-  Excluir os intermediários (Aguardando Adensamento, Aguardando Etiqueta da Transportadora e Etiqueta Hub
-  Disponível não baixou). Comparar totais do mesmo status, inclusive quando a opção não aparece no filtro.
+  Descritivos usam Esperando NFe do Hub. A conferência automática e a leitura de BR usam só Esperando Expedição.
+- Imprimir etiquetas (2.28.7, teste em simulação com `node tests/etiquetas-status.cjs`): a leitura de Despacho
+  inclui Esperando Expedição e Etiqueta Disponível Hub não baixou (também com Hub antes de Disponível).
+  Não incluir Aguardando Adensamento ou Aguardando Etiqueta da Transportadora. Usar a mesma fila dos descritivos
+  e o histórico de etiquetas. Só clicar no botão visível e habilitado do pedido certo. Se ainda bloqueado, reabrir
+  uma vez após 15 s antes do clique. Se não liberar em 2 min, guardar a fila para retomar na ordem. Se o clique
+  ficar sem confirmação, revisar antes de repetir. Validar na loja.
 - OneHub (2.28.4): nova consulta completa substitui a anterior, mesmo no mesmo dia; lista interrompida pode retomar sem reconsultar os já feitos da mesma lista. O CSV concluído é gravado imediatamente e a planilha acompanha mudanças no armazenamento e relê antes de gerar. Não mistura rodadas. Teste `node tests/onehub-consulta.cjs` em simulação; validar na loja.
 - Reembolso da Shopee: esperando retorno do responsável. Vídeo: esperando áudios do ElevenLabs.
 - Por último (quando o resto estiver 100%): outras lojas — configuração por loja, instalador, fixar ID da extensão.
